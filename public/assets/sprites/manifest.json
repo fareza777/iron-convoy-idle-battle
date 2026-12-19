@@ -1,0 +1,296 @@
+{
+  "bg_canyon_sky": {
+    "file": "bg_canyon_sky.png",
+    "width": 1600,
+    "height": 576,
+    "pivotX": 0.0,
+    "pivotY": 0.0
+  },
+  "bg_canyon_mesas": {
+    "file": "bg_canyon_mesas.png",
+    "width": 1600,
+    "height": 576,
+    "pivotX": 0.0,
+    "pivotY": 1.0
+  },
+  "bg_canyon_highway": {
+    "file": "bg_canyon_highway.png",
+    "width": 1600,
+    "height": 343,
+    "pivotX": 0.0,
+    "pivotY": 1.0
+  },
+  "bg_coastal_sky": {
+    "file": "bg_coastal_sky.png",
+    "width": 1600,
+    "height": 420,
+    "pivotX": 0.0,
+    "pivotY": 0.0
+  },
+  "bg_volcanic_sky": {
+    "file": "bg_volcanic_sky.png",
+    "width": 1600,
+    "height": 420,
+    "pivotX": 0.0,
+    "pivotY": 0.0
+  },
+  "bg_orbital_sky": {
+    "file": "bg_orbital_sky.png",
+    "width": 1600,
+    "height": 420,
+    "pivotX": 0.0,
+    "pivotY": 0.0
+  },
+  "car_gatling": {
+    "file": "car_gatling.png",
+    "width": 320,
+    "height": 168,
+    "pivotX": 0.5,
+    "pivotY": 1.0
+  },
+  "car_missile": {
+    "file": "car_missile.png",
+    "width": 304,
+    "height": 220,
+    "pivotX": 0.5,
+    "pivotY": 1.0
+  },
+  "car_repair": {
+    "file": "car_repair.png",
+    "width": 294,
+    "height": 220,
+    "pivotX": 0.5,
+    "pivotY": 1.0
+  },
+  "car_shield": {
+    "file": "car_shield.png",
+    "width": 291,
+    "height": 220,
+    "pivotX": 0.5,
+    "pivotY": 1.0
+  },
+  "car_railgun": {
+    "file": "car_railgun.png",
+    "width": 320,
+    "height": 146,
+    "pivotX": 0.5,
+    "pivotY": 1.0
+  },
+  "turret_autocannon": {
+    "file": "turret_autocannon.png",
+    "width": 200,
+    "height": 113,
+    "pivotX": 0.38,
+    "pivotY": 0.62
+  },
+  "turret_gatling": {
+    "file": "turret_gatling.png",
+    "width": 200,
+    "height": 133,
+    "pivotX": 0.38,
+    "pivotY": 0.62
+  },
+  "turret_missile": {
+    "file": "turret_missile.png",
+    "width": 155,
+    "height": 150,
+    "pivotX": 0.45,
+    "pivotY": 0.68
+  },
+  "turret_railgun": {
+    "file": "turret_railgun.png",
+    "width": 200,
+    "height": 104,
+    "pivotX": 0.34,
+    "pivotY": 0.6
+  },
+  "repair_drone": {
+    "file": "repair_drone.png",
+    "width": 200,
+    "height": 135,
+    "pivotX": 0.5,
+    "pivotY": 0.5
+  },
+  "enemy_drone": {
+    "file": "enemy_drone.png",
+    "width": 260,
+    "height": 139,
+    "pivotX": 0.5,
+    "pivotY": 0.5
+  },
+  "supply_drone": {
+    "file": "supply_drone.png",
+    "width": 260,
+    "height": 156,
+    "pivotX": 0.5,
+    "pivotY": 0.5
+  },
+  "boss_juggernaut": {
+    "file": "boss_juggernaut.png",
+    "width": 460,
+    "height": 190,
+    "pivotX": 0.5,
+    "pivotY": 1.0
+  },
+  "boss_leviathan": {
+    "file": "boss_leviathan.png",
+    "width": 460,
+    "height": 202,
+    "pivotX": 0.5,
+    "pivotY": 1.0
+  },
+  "boss_drill": {
+    "file": "boss_drill.png",
+    "width": 460,
+    "height": 191,
+    "pivotX": 0.5,
+    "pivotY": 1.0
+  },
+  "vfx_muzzle": {
+    "file": "vfx_muzzle.png",
+    "width": 220,
+    "height": 181,
+    "pivotX": 0.15,
+    "pivotY": 0.5
+  },
+  "vfx_explosion": {
+    "file": "vfx_explosion.png",
+    "width": 220,
+    "height": 198,
+    "pivotX": 0.5,
+    "pivotY": 0.5
+  },
+  "vfx_nitro": {
+    "file": "vfx_nitro.png",
+    "width": 220,
+    "height": 142,
+    "pivotX": 0.88,
+    "pivotY": 0.5
+  },
+  "vfx_shield": {
+    "file": "vfx_shield.png",
+    "width": 187,
+    "height": 220,
+    "pivotX": 0.5,
+    "pivotY": 0.5
+  },
+  "vfx_emp": {
+    "file": "vfx_emp.png",
+    "width": 220,
+    "height": 217,
+    "pivotX": 0.5,
+    "pivotY": 0.5
+  },
+  "icon_scrap": {
+    "file": "icon_scrap.png",
+    "width": 128,
+    "height": 128,
+    "pivotX": 0.5,
+    "pivotY": 0.5
+  },
+  "icon_core": {
+    "file": "icon_core.png",
+    "width": 128,
+    "height": 128,
+    "pivotX": 0.5,
+    "pivotY": 0.5
+  },
+  "icon_blueprint": {
+    "file": "icon_blueprint.png",
+    "width": 128,
+    "height": 128,
+    "pivotX": 0.5,
+    "pivotY": 0.5
+  },
+  "icon_nitro": {
+    "file": "icon_nitro.png",
+    "width": 128,
+    "height": 128,
+    "pivotX": 0.5,
+    "pivotY": 0.5
+  },
+  "icon_salvo": {
+    "file": "icon_salvo.png",
+    "width": 128,
+    "height": 128,
+    "pivotX": 0.5,
+    "pivotY": 0.5
+  },
+  "icon_emp": {
+    "file": "icon_emp.png",
+    "width": 128,
+    "height": 128,
+    "pivotX": 0.5,
+    "pivotY": 0.5
+  },
+  "icon_repair": {
+    "file": "icon_repair.png",
+    "width": 128,
+    "height": 128,
+    "pivotX": 0.5,
+    "pivotY": 0.5
+  },
+  "icon_shield": {
+    "file": "icon_shield.png",
+    "width": 128,
+    "height": 128,
+    "pivotX": 0.5,
+    "pivotY": 0.5
+  },
+  "icon_trophy": {
+    "file": "icon_trophy.png",
+    "width": 128,
+    "height": 128,
+    "pivotX": 0.5,
+    "pivotY": 0.5
+  },
+  "rig_t1": {
+    "file": "rig_t1.png",
+    "width": 359,
+    "height": 217,
+    "pivotX": 0.5,
+    "pivotY": 1.0
+  },
+  "rig_t2": {
+    "file": "rig_t2.png",
+    "width": 380,
+    "height": 198,
+    "pivotX": 0.5,
+    "pivotY": 1.0
+  },
+  "rig_t3": {
+    "file": "rig_t3.png",
+    "width": 410,
+    "height": 193,
+    "pivotX": 0.5,
+    "pivotY": 1.0
+  },
+  "enemy_buggy": {
+    "file": "enemy_buggy.png",
+    "width": 240,
+    "height": 155,
+    "pivotX": 0.5,
+    "pivotY": 1.0
+  },
+  "enemy_rammer": {
+    "file": "enemy_rammer.png",
+    "width": 249,
+    "height": 131,
+    "pivotX": 0.5,
+    "pivotY": 1.0
+  },
+  "enemy_artillery": {
+    "file": "enemy_artillery.png",
+    "width": 244,
+    "height": 199,
+    "pivotX": 0.5,
+    "pivotY": 1.0
+  },
+  "enemy_mech": {
+    "file": "enemy_mech.png",
+    "width": 228,
+    "height": 260,
+    "pivotX": 0.5,
+    "pivotY": 1.0
+  }
+}

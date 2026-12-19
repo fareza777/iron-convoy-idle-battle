@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Iron Convoy: Idle Battle</string>
+    <string name="title_activity_main">Iron Convoy: Idle Battle</string>
+    <string name="package_name">com.f7developer.ironconvoy</string>
+    <string name="custom_url_scheme">com.f7developer.ironconvoy</string>
+</resources>
