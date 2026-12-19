@@ -13,7 +13,6 @@ import {
   getNextMilestone,
   getPerkCost,
   getPrestigeBlueprintsPreview,
-  getStageBaseScrap,
   getUnitUpgradeCost,
   getVisualTier,
   LAB_TECHS,
@@ -43,6 +42,7 @@ import type {
   TabId,
   UltimateId
 } from '../types';
+import { playCinematicIntro } from './CinematicIntro';
 
 type BuyMult = 1 | 5 | 10 | 'MAX';
 type ModalKind =
@@ -67,11 +67,9 @@ export class AppController {
   private pendingOffline: OfflineReport | null = null;
   private failedBossStage = 10;
 
-  // Simulated rewarded ad overlay resolver (web preview only)
   private adSimLabel = '';
   private adSimResolve: ((ok: boolean) => void) | null = null;
 
-  // Cached DOM references for ultra-fast 10Hz HUD updates without full re-render flicker
   private hudEls: Record<string, HTMLElement | null> = {};
   private dockBodyEl: HTMLElement | null = null;
   private dockTitleEl: HTMLElement | null = null;
@@ -83,6 +81,7 @@ export class AppController {
   private autoSaveTick = 0;
   private autoBotTick = 0;
   private dockDirty = true;
+  private lastDisplayedScrap = -1;
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -96,22 +95,29 @@ export class AppController {
   }
 
   public async boot(): Promise<void> {
-    // 1. Render Dual Sequential Splash Screen!
+    // 1. Dual Sequential Splash Screen (Game Splash -> F7 Developer Brand Ident)
     await this.runDualSplash();
 
-    // 2. Initialize Capacitor native services, AdMob & pause auto-save hooks
+    // 2. First-launch Cinematic Intro with Broadcast English Neural VO (Skippable!)
+    if (!this.state.cinematicWatched) {
+      await playCinematicIntro(this.root, this.state.settings.muted);
+      this.state.cinematicWatched = true;
+      persistSaveState(this.state);
+    }
+
+    // 3. Initialize Capacitor native services, AdMob & pause auto-save hooks
     await platform.init(this.state.removeAdsPurchased, () => persistSaveState(this.state));
     await platform.setThemeStatusBar(this.state.settings.theme);
 
-    // 3. Process Offline Earnings & Offline Lab Queue
+    // 4. Process Offline Earnings & Offline Lab Queue
     this.pendingOffline = processOfflineProgress(this.state);
 
-    // 4. Mount main Game Shell + 60 FPS Convoy Battle Canvas
+    // 5. Mount main Game Shell + 60 FPS Convoy Battle Canvas
     this.mountMainShell();
     this.startEngine();
     this.startUiLoop();
 
-    // 5. Show Onboarding (first launch) OR Offline Claim OR Daily Reward prompt
+    // 6. Onboarding OR Offline Claim OR Daily Reward prompt
     if (!this.state.onboardingDone) {
       this.onboardingStep = 0;
       this.openModal('onboarding');
@@ -122,9 +128,18 @@ export class AppController {
     }
   }
 
+  private async replayCinematic(): Promise<void> {
+    this.closeModal();
+    this.engine?.stop();
+    if (this.uiInterval) clearInterval(this.uiInterval);
+    await playCinematicIntro(this.root, this.state.settings.muted);
+    this.mountMainShell();
+    this.startEngine();
+    this.startUiLoop();
+  }
+
   // ============== DUAL SEQUENTIAL SPLASH SCREEN ==============
   private async runDualSplash(): Promise<void> {
-    // Splash 1: Game Splash ("Iron Convoy: Idle Battle") + live sprite preload
     await new Promise<void>((resolve) => {
       let finished = false;
       const done = () => {
@@ -138,7 +153,7 @@ export class AppController {
           <div class="splash-game-box">
             <img class="splash-game-img" src="./assets/brand/splash_game.jpg" alt="Iron Convoy: Idle Battle" />
             <div class="splash-footer">
-              <div class="splash-bar-wrap"><div class="splash-bar-fill" id="splash-fill" style="width:12%"></div></div>
+              <div class="splash-bar-wrap"><div class="splash-bar-fill" id="splash-fill" style="width:14%"></div></div>
               <div class="splash-hint" id="splash-hint">Assembling Armored Convoy...</div>
             </div>
           </div>
@@ -150,25 +165,24 @@ export class AppController {
       const el = document.getElementById('splash-1');
       let loaded = false;
 
-      const minDelay = new Promise<void>((r) => setTimeout(r, 1550));
+      const minDelay = new Promise<void>((r) => setTimeout(r, 1500));
       const preload = sprites.preload((ratio) => {
-        if (fill) fill.style.width = `${Math.max(12, Math.round(ratio * 100))}%`;
+        if (fill) fill.style.width = `${Math.max(14, Math.round(ratio * 100))}%`;
       });
 
       Promise.all([preload, minDelay]).then(() => {
         loaded = true;
-        if (hint) hint.textContent = 'Ready — Launching F7 Studio Ident...';
-        setTimeout(done, 350);
+        if (hint) hint.textContent = 'Ready — Launching F7 Developer...';
+        setTimeout(done, 320);
       });
 
       el?.addEventListener('pointerdown', () => {
         audio.unlock();
         if (loaded) done();
       });
-      setTimeout(done, 4200);
+      setTimeout(done, 4000);
     });
 
-    // Splash 2: Official F7 Developer Brand Splash (Silent Portrait Video + Poster Fallback)
     await new Promise<void>((resolve) => {
       let finished = false;
       const done = () => {
@@ -200,11 +214,8 @@ export class AppController {
       if (video) {
         video.muted = true;
         video.addEventListener('ended', done);
-        video.addEventListener('error', () => setTimeout(done, 1200));
-        video.play().catch(() => {
-          // If autoplay blocked in a headless browser, hold crisp poster briefly then advance
-          setTimeout(done, 1600);
-        });
+        video.addEventListener('error', () => setTimeout(done, 1100));
+        video.play().catch(() => setTimeout(done, 1500));
       }
 
       overlay?.addEventListener('pointerdown', () => {
@@ -224,13 +235,12 @@ export class AppController {
   private mountMainShell(): void {
     this.root.innerHTML = `
       <div class="game-shell">
-        <!-- TOP 56%: LIVE ANIMATED CONVOY HIGHWAY BATTLEFIELD -->
         <section class="battle-stage" aria-label="Convoy Highway Battlefield">
           <canvas id="battle-canvas"></canvas>
 
           <div class="hud-top">
             <div class="hud-currencies">
-              <div class="curr-pill" title="Scrap">
+              <div class="curr-pill" id="pill-scrap" title="Scrap">
                 <img src="./assets/icons/icon_scrap.png" alt="Scrap" />
                 <span id="hud-scrap">0</span>
               </div>
@@ -238,7 +248,7 @@ export class AppController {
                 <img src="./assets/icons/icon_core.png" alt="Cores" />
                 <span id="hud-cores">0</span>
               </div>
-              <div class="curr-pill" title="Convoy Blueprints">
+              <div class="curr-pill" title="Blueprints">
                 <img src="./assets/icons/icon_blueprint.png" alt="Blueprints" />
                 <span id="hud-bp">0</span>
               </div>
@@ -247,7 +257,7 @@ export class AppController {
             <div class="hud-actions-top">
               <button class="hud-mini-btn" id="btn-speed" title="Toggle Battle Speed">1x</button>
               <button class="hud-mini-btn" id="btn-daily" title="7-Day Daily Rewards">
-                <img src="./assets/icons/icon_trophy.png" style="width:16px;height:16px" alt="Daily" />
+                <img src="./assets/icons/icon_trophy.png" style="width:18px;height:18px" alt="Daily" />
                 <span class="notif-dot" id="daily-dot" style="display:none"></span>
               </button>
               <button class="hud-mini-btn" id="btn-settings" title="Settings & Menu">⚙</button>
@@ -255,7 +265,10 @@ export class AppController {
           </div>
 
           <div class="hud-stage-wrap">
-            <div class="stage-pill" id="hud-stage-pill">STAGE 1 • SUNLIT CANYON • 0/5</div>
+            <div class="stage-row">
+              <div class="stage-pill" id="hud-stage-pill">STAGE 1 • 0/5</div>
+              <button class="fight-boss-chip" id="btn-fight-boss" style="display:none" type="button">⚔ FIGHT BOSS</button>
+            </div>
             <div class="baked-bar" id="hud-boss-bar-wrap" style="display:none">
               <div class="baked-bar-fill boss" id="hud-boss-fill" style="width:100%"></div>
               <div class="baked-bar-frame"></div>
@@ -271,9 +284,9 @@ export class AppController {
                 <div class="baked-bar-fill armor" id="hud-armor-fill" style="width:100%"></div>
                 <div class="baked-bar-fill shield" id="hud-shield-fill" style="width:0%"></div>
                 <div class="baked-bar-frame"></div>
-                <div class="baked-bar-label" id="hud-armor-label">ARMOR 240 / 240</div>
+                <div class="baked-bar-label" id="hud-armor-label">ARMOR 260 / 260</div>
               </div>
-              <div class="dps-badge" id="hud-dps">DPS 14</div>
+              <div class="dps-badge" id="hud-dps">DPS 13</div>
             </div>
 
             <div class="skills-row">
@@ -297,7 +310,6 @@ export class AppController {
           </div>
         </section>
 
-        <!-- BOTTOM 44%: CUSTOM BLENDER-BAKED TACTICAL DOCK -->
         <section class="tactical-dock">
           <nav class="dock-tabs" role="tablist">
             <button class="dock-tab active" data-tab="convoy">
@@ -307,7 +319,7 @@ export class AppController {
               <img src="./assets/icons/icon_salvo.png" alt="" /> Weapons
             </button>
             <button class="dock-tab" data-tab="lab">
-              <img src="./assets/icons/icon_core.png" alt="" /> Tech Lab
+              <img src="./assets/icons/icon_core.png" alt="" /> Lab
             </button>
             <button class="dock-tab" data-tab="codex">
               <img src="./assets/icons/icon_trophy.png" alt="" /> Codex
@@ -317,7 +329,7 @@ export class AppController {
 
           <div class="dock-panel">
             <div class="dock-toolbar">
-              <div class="dock-title" id="dock-title">CONVOY BATTLE CARS</div>
+              <div class="dock-title" id="dock-title">CONVOY CARS</div>
               <div id="dock-toolbar-right"></div>
             </div>
             <div class="dock-scroll" id="dock-scroll"></div>
@@ -330,6 +342,7 @@ export class AppController {
     `;
 
     this.hudEls = {
+      pillScrap: document.getElementById('pill-scrap'),
       scrap: document.getElementById('hud-scrap'),
       cores: document.getElementById('hud-cores'),
       bp: document.getElementById('hud-bp'),
@@ -337,6 +350,7 @@ export class AppController {
       dailyDot: document.getElementById('daily-dot'),
       codexDot: document.getElementById('codex-dot'),
       stagePill: document.getElementById('hud-stage-pill'),
+      btnFightBoss: document.getElementById('btn-fight-boss'),
       bossWrap: document.getElementById('hud-boss-bar-wrap'),
       bossFill: document.getElementById('hud-boss-fill'),
       bossLabel: document.getElementById('hud-boss-label'),
@@ -371,7 +385,14 @@ export class AppController {
       audio.playClick();
       const next: 1 | 2 | 3 = this.state.gameSpeed === 1 ? 2 : this.state.gameSpeed === 2 ? 3 : 1;
       this.state.gameSpeed = next;
-      this.showToast(`Battle Speed set to ${next}x`, 'info');
+      this.showToast(`Battle Speed: ${next}x`, 'info');
+      persistSaveState(this.state);
+    });
+
+    document.getElementById('btn-fight-boss')?.addEventListener('click', () => {
+      audio.unlock();
+      audio.playClick();
+      this.engine?.challengeNextBoss();
       persistSaveState(this.state);
     });
 
@@ -389,9 +410,7 @@ export class AppController {
 
     document.getElementById('btn-nitro')?.addEventListener('click', () => {
       audio.unlock();
-      if (this.engine?.activateNitro()) {
-        this.dockDirty = true;
-      }
+      if (this.engine?.activateNitro()) this.dockDirty = true;
     });
 
     (['salvo', 'emp', 'repair'] as UltimateId[]).forEach((uid) => {
@@ -443,26 +462,22 @@ export class AppController {
         persistSaveState(this.state);
         this.dockDirty = true;
         if (wasBoss) {
-          this.showToast(`Stage ${clearedStage} Boss Defeated! Convoy advancing!`, 'gold');
-          // Policy-compliant Interstitial ONLY at natural boss victory breaks!
+          this.showToast(`Stage ${clearedStage} Boss Defeated!`, 'gold');
           void platform.showNaturalBreakInterstitial();
         }
       },
       onBossFailed: (bossStage) => {
         this.failedBossStage = bossStage;
         persistSaveState(this.state);
-        if (!this.activeModal) {
-          this.openModal('boss_retry');
-        }
+        if (!this.activeModal) this.openModal('boss_retry');
       },
       onSupplyClaimed: (kind, scrapAmt) => {
         this.state.stats.dronesTapped += 1;
         this.advanceContracts('drones', 1);
-        if (kind === 'hyper') {
-          this.showToast('30s Hyper-Ammo Frenzy Active! (+75% Fire Rate & Crit)', 'gold');
-        } else {
-          this.showToast(`Air-Drop Intercepted: +${formatNum(scrapAmt)} Scrap!`, 'gold');
-        }
+        this.showToast(
+          kind === 'hyper' ? '30s Hyper-Ammo Frenzy Active!' : `Supply Drop: +${formatNum(scrapAmt)} Scrap!`,
+          'gold'
+        );
         this.dockDirty = true;
       },
       onNitroActivated: () => {
@@ -503,7 +518,14 @@ export class AppController {
     const snap = this.engine.getHudSnapshot();
     const biome = BIOMES.find((b) => b.id === this.state.activeBiome) || BIOMES[0];
 
-    if (this.hudEls.scrap) this.hudEls.scrap.textContent = formatNum(this.state.scrap);
+    if (this.hudEls.scrap) {
+      if (this.lastDisplayedScrap >= 0 && this.state.scrap > this.lastDisplayedScrap && this.hudEls.pillScrap) {
+        this.hudEls.pillScrap.classList.add('pop');
+        setTimeout(() => this.hudEls.pillScrap?.classList.remove('pop'), 140);
+      }
+      this.lastDisplayedScrap = this.state.scrap;
+      this.hudEls.scrap.textContent = formatNum(this.state.scrap);
+    }
     if (this.hudEls.cores) this.hudEls.cores.textContent = formatNum(this.state.techCores);
     if (this.hudEls.bp) this.hudEls.bp.textContent = formatNum(this.state.blueprints);
 
@@ -521,9 +543,16 @@ export class AppController {
 
     if (this.hudEls.stagePill) {
       this.hudEls.stagePill.classList.toggle('boss', snap.isBossStage);
+      this.hudEls.stagePill.classList.toggle('elite', snap.isEliteStage && !snap.isBossStage);
       this.hudEls.stagePill.textContent = snap.isBossStage
         ? `BOSS STAGE ${snap.stage} • ${Math.ceil(snap.bossTimerSec)}s`
-        : `STAGE ${snap.stage} • ${biome.name.toUpperCase()} • ${snap.waveKilled}/${snap.waveTotal}`;
+        : snap.isEliteStage
+          ? `ELITE STAGE ${snap.stage} • ${snap.waveKilled}/${snap.waveTotal}`
+          : `STAGE ${snap.stage} • ${biome.name.toUpperCase()} • ${snap.waveKilled}/${snap.waveTotal}`;
+    }
+
+    if (this.hudEls.btnFightBoss) {
+      this.hudEls.btnFightBoss.style.display = snap.farmingPreviousStage ? 'inline-block' : 'none';
     }
 
     if (this.hudEls.bossWrap && this.hudEls.bossFill && this.hudEls.bossLabel) {
@@ -531,7 +560,9 @@ export class AppController {
         this.hudEls.bossWrap.style.display = 'block';
         const pct = Math.max(0, Math.min(100, (snap.bossHp / Math.max(1, snap.bossMaxHp)) * 100));
         this.hudEls.bossFill.style.width = `${pct}%`;
-        this.hudEls.bossLabel.textContent = `${snap.bossName} — ${formatNum(snap.bossHp)} HP`;
+        this.hudEls.bossLabel.textContent = snap.bossTelegraphing
+          ? `⚠ ${snap.bossName} — CHARGING SIEGE! TAP EMP!`
+          : `${snap.bossName} • ${formatNum(snap.bossHp)} HP`;
       } else {
         this.hudEls.bossWrap.style.display = 'none';
       }
@@ -548,17 +579,14 @@ export class AppController {
           : `ARMOR ${formatNum(snap.armor)} / ${formatNum(snap.maxArmor)}`;
     }
 
-    if (this.hudEls.dps) {
-      this.hudEls.dps.textContent = `DPS ${formatNum(snap.totalDps)}`;
-    }
+    if (this.hudEls.dps) this.hudEls.dps.textContent = `DPS ${formatNum(snap.totalDps)}`;
 
-    // Nitro Overdrive Button
     const nitroBtn = this.hudEls.btnNitro as HTMLButtonElement | null;
     if (nitroBtn && this.hudEls.lblNitro) {
       if (snap.nitroActive) {
         nitroBtn.disabled = true;
         nitroBtn.classList.remove('ready');
-        this.hudEls.lblNitro.textContent = `OVERDRIVE ${Math.ceil(snap.nitroRemainSec)}s`;
+        this.hudEls.lblNitro.textContent = `NITRO ${Math.ceil(snap.nitroRemainSec)}s`;
       } else if (snap.nitroCharge >= 100) {
         nitroBtn.disabled = false;
         nitroBtn.classList.add('ready');
@@ -570,7 +598,6 @@ export class AppController {
       }
     }
 
-    // 3 Tactical Ultimates
     const ultMap: Array<[UltimateId, string, HTMLElement | null, HTMLElement | null]> = [
       ['salvo', 'SALVO', this.hudEls.btnSalvo, this.hudEls.lblSalvo],
       ['emp', 'EMP', this.hudEls.btnEmp, this.hudEls.lblEmp],
@@ -582,22 +609,16 @@ export class AppController {
       if (btn && lblEl) {
         btn.disabled = cd > 0;
         lblEl.textContent = cd > 0 ? `${Math.ceil(cd)}s` : label;
+        btn.classList.toggle('urgent', id === 'emp' && cd <= 0 && snap.bossTelegraphing);
       }
     }
 
-    // Buff Chips
     if (this.hudEls.buffStrip) {
       const chips: string[] = [];
-      if (snap.hyperAmmoRemainSec > 0) {
-        chips.push(`<div class="buff-chip">⚡ HYPER-AMMO ${Math.ceil(snap.hyperAmmoRemainSec)}s</div>`);
-      }
-      if (snap.nitroFrenzyRemainSec > 0) {
-        chips.push(`<div class="buff-chip frenzy">🔥 NITRO FRENZY ${formatTime(snap.nitroFrenzyRemainSec)}</div>`);
-      }
+      if (snap.hyperAmmoRemainSec > 0) chips.push(`<div class="buff-chip">⚡ HYPER-AMMO ${Math.ceil(snap.hyperAmmoRemainSec)}s</div>`);
+      if (snap.nitroFrenzyRemainSec > 0) chips.push(`<div class="buff-chip frenzy">🔥 FRENZY ${formatTime(snap.nitroFrenzyRemainSec)}</div>`);
       const nextHtml = chips.join('');
-      if (this.hudEls.buffStrip.innerHTML !== nextHtml) {
-        this.hudEls.buffStrip.innerHTML = nextHtml;
-      }
+      if (this.hudEls.buffStrip.innerHTML !== nextHtml) this.hudEls.buffStrip.innerHTML = nextHtml;
     }
   }
 
@@ -610,7 +631,7 @@ export class AppController {
       if (item.elapsedSec >= item.durationSec) {
         this.state.labLevels[item.techId] = Math.max(this.state.labLevels[item.techId] || 0, item.targetLevel);
         const def = LAB_TECHS.find((t) => t.id === item.techId);
-        this.showToast(`Tech Lab Complete: ${def?.name || item.techId} Lv.${item.targetLevel}!`, 'gold');
+        this.showToast(`Lab Complete: ${def?.name || item.techId} Lv.${item.targetLevel}!`, 'gold');
         audio.playUpgrade();
         completedAny = true;
       } else {
@@ -623,7 +644,6 @@ export class AppController {
       persistSaveState(this.state);
       if (this.activeTab === 'lab') this.renderDock();
     } else if (this.activeTab === 'lab') {
-      // Smoothly update timer labels without rebuilding DOM
       for (const item of this.state.labQueue) {
         const el = document.getElementById(`lab-timer-${item.techId}`);
         if (el) el.textContent = formatTime(Math.max(0, item.durationSec - item.elapsedSec));
@@ -639,7 +659,6 @@ export class AppController {
     if (this.autoBotTick < interval) return;
     this.autoBotTick = 0;
 
-    // Find cheapest affordable unlocked car upgrade
     let bestId: ConvoyUnitId | null = null;
     let bestCost = Infinity;
     for (const def of CONVOY_UNITS) {
@@ -651,18 +670,16 @@ export class AppController {
         bestId = def.id;
       }
     }
-    if (bestId) {
-      this.upgradeUnit(bestId, 1, true);
-    }
+    if (bestId) this.upgradeUnit(bestId, 1, true);
   }
 
-  // ============== DOCK RENDERING (4 TABS) ==============
+  // ============== CLEAN, SCANNABLE DOCK RENDERING (ZERO WALLS OF TEXT!) ==============
 
   private renderDock(): void {
     if (!this.dockBodyEl || !this.dockTitleEl || !this.dockToolbarRightEl) return;
 
     if (this.activeTab === 'convoy') {
-      this.dockTitleEl.textContent = 'CONVOY CARS & CHASSIS';
+      this.dockTitleEl.textContent = 'CONVOY CARS';
       this.dockToolbarRightEl.innerHTML = `
         <div class="buy-mult-group">
           ${(['1', '5', '10', 'MAX'] as const)
@@ -684,22 +701,21 @@ export class AppController {
       });
       this.renderConvoyTab();
     } else if (this.activeTab === 'weapons') {
-      this.dockTitleEl.textContent = 'ARSENAL, BOOSTS & CONTRACTS';
-      this.dockToolbarRightEl.innerHTML = `<span class="lv-pill">Done: ${this.state.contractsCompleted} (+${this.state.contractsCompleted * 2}% DMG)</span>`;
+      this.dockTitleEl.textContent = 'BOOSTS & CONTRACTS';
+      this.dockToolbarRightEl.innerHTML = `<span class="lv-pill">+${this.state.contractsCompleted * 2}% DMG</span>`;
       this.renderWeaponsTab();
     } else if (this.activeTab === 'lab') {
-      this.dockTitleEl.textContent = 'TECH LAB & EXPEDITION';
+      this.dockTitleEl.textContent = 'TECH LAB & SECTORS';
       this.dockToolbarRightEl.innerHTML = `<span class="lv-pill">Queue ${this.state.labQueue.length}/2</span>`;
       this.renderLabTab();
     } else {
-      this.dockTitleEl.textContent = 'ILLUSTRATED CODEX & AWARDS';
-      this.dockToolbarRightEl.innerHTML = `<span class="lv-pill">+${this.state.discoveredEnemies.length * 3}% Codex DMG</span>`;
+      this.dockTitleEl.textContent = 'CODEX & AWARDS';
+      this.dockToolbarRightEl.innerHTML = `<span class="lv-pill">+${this.state.discoveredEnemies.length * 3}% DMG</span>`;
       this.renderCodexTab();
     }
   }
 
   private refreshDockDynamicState(): void {
-    // Re-render current tab cleanly while preserving scroll offset
     if (!this.dockBodyEl) return;
     const scrollTop = this.dockBodyEl.scrollTop;
     this.renderDock();
@@ -724,9 +740,7 @@ export class AppController {
       return { count: Math.max(1, count), totalCost: total };
     }
     let total = 0;
-    for (let i = 0; i < this.buyMult; i++) {
-      total += getUnitUpgradeCost(id, u.level + i);
-    }
+    for (let i = 0; i < this.buyMult; i++) total += getUnitUpgradeCost(id, u.level + i);
     return { count: this.buyMult, totalCost: total };
   }
 
@@ -744,18 +758,18 @@ export class AppController {
             <span class="tier-tag">MK.${this.state.chassisTier}</span>
           </div>
           <div class="card-info">
-            <div class="card-name">${currChassis.name} <span class="lv-pill">Garage</span></div>
-            <div class="card-sub">Permanent ${currChassis.dmgMult}x DMG • ${currChassis.armorMult}x Armor</div>
+            <div class="card-name">${currChassis.name}</div>
+            <div class="card-sub">${currChassis.dmgMult}x DMG • ${currChassis.armorMult}x Armor</div>
           </div>
           ${
             nextChassis
               ? `<button class="baked-btn secondary card-cta" data-action="evolve-chassis" ${
                   this.state.techCores < nextChassis.coreCost ? 'disabled' : ''
                 }>
-                  <span>EVOLVE MK.${nextChassis.tier}</span>
+                  <span>MK.${nextChassis.tier}</span>
                   <span class="cost-line"><img src="./assets/icons/icon_core.png" alt="" />${nextChassis.coreCost}</span>
                 </button>`
-              : `<span class="synergy-chip">MAX CHASSIS</span>`
+              : `<span class="synergy-chip">MAXED</span>`
           }
         </div>
       </div>
@@ -766,10 +780,13 @@ export class AppController {
       const buy = this.calcMultiBuy(def.id);
       const canAfford = this.state.scrap >= buy.totalCost;
       const tier = u.unlocked ? getVisualTier(u.level) : 1;
-      const spriteFile = def.id === 'rig' ? `rig_t${Math.min(3, Math.max(tier, this.state.chassisTier))}` : `car_${def.id}`;
+      const spriteFile =
+        def.id === 'rig' ? `rig_t${Math.min(3, Math.max(tier, this.state.chassisTier))}` : `car_${def.id}`;
       const dps = u.unlocked ? getUnitEffectiveDps(this.state, def.id, stats.globalDmgMult, stats.globalRofMult) : 0;
       const mile = getNextMilestone(u.level);
-      const milePct = u.unlocked ? Math.min(100, Math.round(((u.level - mile.prev) / Math.max(1, mile.next - mile.prev)) * 100)) : 0;
+      const milePct = u.unlocked
+        ? Math.min(100, Math.round(((u.level - mile.prev) / Math.max(1, mile.next - mile.prev)) * 100))
+        : 0;
 
       html += `
         <div class="tac-card">
@@ -781,14 +798,10 @@ export class AppController {
             <div class="card-info">
               <div class="card-name">
                 ${def.name}
-                ${u.unlocked ? `<span class="lv-pill">Lv.${u.level}</span>` : `<span class="lv-pill">LOCKED</span>`}
+                <span class="lv-pill">${u.unlocked ? `Lv.${u.level}` : 'LOCKED'}</span>
               </div>
               <div class="card-sub">
-                ${
-                  u.unlocked
-                    ? `${def.role} • <strong>${formatNum(dps)} DPS</strong>`
-                    : `${def.role} — ${def.synergyName}`
-                }
+                ${u.unlocked ? `<strong>${formatNum(dps)} DPS</strong> • ${def.role}` : def.synergyDesc}
               </div>
             </div>
             <button
@@ -796,7 +809,7 @@ export class AppController {
               data-unit="${def.id}"
               ${canAfford ? '' : 'disabled'}
             >
-              <span>${u.unlocked ? `UP +${buy.count}` : 'COUPLE CAR'}</span>
+              <span>${u.unlocked ? `UP +${buy.count}` : 'COUPLE'}</span>
               <span class="cost-line"><img src="./assets/icons/icon_scrap.png" alt="" />${formatNum(buy.totalCost)}</span>
             </button>
           </div>
@@ -804,9 +817,9 @@ export class AppController {
             u.unlocked
               ? `<div class="milestone-row">
                   <div class="milestone-track"><div class="milestone-fill" style="width:${milePct}%"></div></div>
-                  <div class="milestone-lbl">Lv.${u.level}/${mile.next} → ${mile.bonusLabel} SPIKE</div>
+                  <div class="milestone-lbl">Lv.${u.level}/${mile.next} → ${mile.bonusLabel}</div>
                 </div>`
-              : `<p class="justified-copy">${def.synergyDesc}</p>`
+              : ''
           }
         </div>
       `;
@@ -814,21 +827,13 @@ export class AppController {
 
     this.dockBodyEl.innerHTML = html;
 
-    this.dockBodyEl.querySelector('[data-action="evolve-chassis"]')?.addEventListener('click', () => {
-      this.evolveChassis();
-    });
-
+    this.dockBodyEl.querySelector('[data-action="evolve-chassis"]')?.addEventListener('click', () => this.evolveChassis());
     this.dockBodyEl.querySelectorAll<HTMLButtonElement>('[data-unit]').forEach((btn) => {
       btn.addEventListener('click', () => {
         audio.unlock();
         const id = btn.dataset.unit as ConvoyUnitId;
-        const u = this.state.units[id];
-        if (!u.unlocked) {
-          this.unlockUnit(id);
-        } else {
-          const buy = this.calcMultiBuy(id);
-          this.upgradeUnit(id, buy.count, false);
-        }
+        if (!this.state.units[id].unlocked) this.unlockUnit(id);
+        else this.upgradeUnit(id, this.calcMultiBuy(id).count, false);
       });
     });
   }
@@ -840,48 +845,48 @@ export class AppController {
     const hasLabQueue = this.state.labQueue.length > 0;
 
     let html = `
-      <div class="section-subhead">Active Convoy Synergies</div>
+      <div class="section-subhead">Active Synergies</div>
       <div class="tac-card">
-        <div style="display:flex;flex-wrap:wrap;gap:5px">
+        <div style="display:flex;flex-wrap:wrap;gap:6px">
           ${
             stats.activeSynergies.length > 0
               ? stats.activeSynergies.map((s) => `<span class="synergy-chip">★ ${s}</span>`).join('')
-              : `<p class="justified-copy">Couple the Twin Gatling Car, Repair Drone Bay, Shield Generator, and Railgun Car to ignite explosive multi-car combat synergies.</p>`
+              : `<span class="card-sub">Couple Gatling, Drones, Shield & Railgun to activate synergies.</span>`
           }
         </div>
       </div>
 
-      <div class="section-subhead">Tactical Support Boosts ${this.state.removeAdsPurchased ? '(Ad-Free Unlocked!)' : '(Rewarded Opt-In)'}</div>
+      <div class="section-subhead">Tactical Boosts</div>
       <div class="grid-2">
         <div class="tac-card">
-          <div class="card-name">10m Nitro Frenzy</div>
-          <div class="card-sub">+50% Fire Rate & +35% DMG</div>
-          <button class="baked-btn nitro" style="width:100%;font-size:11px" data-boost="frenzy">
-            ${this.state.removeAdsPurchased ? 'ACTIVATE FREE' : 'WATCH AD • 10m'}
+          <div class="card-name">10m Frenzy</div>
+          <div class="card-sub">+50% ROF • +35% DMG</div>
+          <button class="baked-btn nitro" style="width:100%;font-size:12px" data-boost="frenzy">
+            ${this.state.removeAdsPurchased ? 'FREE 10m' : 'AD • 10m'}
           </button>
         </div>
         <div class="tac-card">
-          <div class="card-name">Instant Lab Boost</div>
-          <div class="card-sub">Finish active Lab timers (-15m)</div>
-          <button class="baked-btn secondary" style="width:100%;font-size:11px" data-boost="lab" ${hasLabQueue ? '' : 'disabled'}>
-            ${this.state.removeAdsPurchased ? 'BOOST FREE' : 'WATCH AD • -15m'}
+          <div class="card-name">Lab Rush</div>
+          <div class="card-sub">Cut Lab timer -15m</div>
+          <button class="baked-btn secondary" style="width:100%;font-size:12px" data-boost="lab" ${hasLabQueue ? '' : 'disabled'}>
+            ${this.state.removeAdsPurchased ? 'FREE -15m' : 'AD • -15m'}
           </button>
         </div>
       </div>
 
-      <div class="section-subhead">Continuous Highway Contracts (+2% Permanent DMG Each)</div>
+      <div class="section-subhead">Contracts (+2% Permanent DMG Each)</div>
     `;
 
     this.state.activeContracts.forEach((c, idx) => {
       const done = c.progress >= c.target;
       const pct = Math.min(100, Math.round((c.progress / Math.max(1, c.target)) * 100));
-      const scrapReward = Math.max(40, estScrap * c.rewardScrapMult);
+      const scrapReward = Math.max(35, estScrap * c.rewardScrapMult);
       html += `
         <div class="tac-card">
           <div class="card-row">
             <div class="card-info">
               <div class="card-name">${c.title}</div>
-              <div class="card-sub">Reward: ${formatNum(scrapReward)} Scrap + ${c.rewardCores} Cores</div>
+              <div class="card-sub">+${formatNum(scrapReward)} Scrap • +${c.rewardCores} Cores</div>
             </div>
             <button class="baked-btn ${done ? 'primary' : 'secondary'} card-cta" data-claim-contract="${idx}" ${done ? '' : 'disabled'}>
               <span>${done ? 'CLAIM' : `${c.progress}/${c.target}`}</span>
@@ -896,37 +901,30 @@ export class AppController {
 
     this.dockBodyEl.querySelector('[data-boost="frenzy"]')?.addEventListener('click', async () => {
       audio.playClick();
-      const ok = await platform.showRewardedAd('10-Minute Nitro Frenzy (+50% ROF & +35% DMG)', (lbl) =>
+      const ok = await platform.showRewardedAd('10m Nitro Frenzy (+50% ROF & +35% DMG)', (lbl) =>
         this.promptSimulatedAd(lbl)
       );
       if (ok) {
         this.state.nitroFrenzyUntil = Math.max(Date.now(), this.state.nitroFrenzyUntil) + 600_000;
         this.engine?.recalcStats(false);
         persistSaveState(this.state);
-        this.showToast('10-Minute Nitro Frenzy Activated!', 'gold');
+        this.showToast('10m Nitro Frenzy Active!', 'gold');
       }
     });
 
     this.dockBodyEl.querySelector('[data-boost="lab"]')?.addEventListener('click', async () => {
       audio.playClick();
       if (this.state.labQueue.length === 0) return;
-      const ok = await platform.showRewardedAd('Instant Tech Lab Boost (-15 Minutes)', (lbl) =>
-        this.promptSimulatedAd(lbl)
-      );
+      const ok = await platform.showRewardedAd('Lab Rush (-15 Minutes)', (lbl) => this.promptSimulatedAd(lbl));
       if (ok) {
-        for (const item of this.state.labQueue) {
-          item.elapsedSec += 900;
-        }
+        for (const item of this.state.labQueue) item.elapsedSec += 900;
         this.tickLabQueue(0.01);
         this.renderDock();
       }
     });
 
     this.dockBodyEl.querySelectorAll<HTMLButtonElement>('[data-claim-contract]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const idx = Number(btn.dataset.claimContract);
-        this.claimContract(idx);
-      });
+      btn.addEventListener('click', () => this.claimContract(Number(btn.dataset.claimContract)));
     });
   }
 
@@ -935,26 +933,23 @@ export class AppController {
     const bpGain = getPrestigeBlueprintsPreview(this.state.highestStage);
     const canPrestige = this.state.highestStage >= 20 && bpGain > 0;
 
-    let html = `<div class="section-subhead">Offline Tech Lab Queue (Continues While Away)</div>`;
+    let html = `<div class="section-subhead">Offline Tech Lab (Continues Away)</div>`;
 
-    if (this.state.labQueue.length > 0) {
-      for (const item of this.state.labQueue) {
-        const def = LAB_TECHS.find((t) => t.id === item.techId);
-        const rem = Math.max(0, item.durationSec - item.elapsedSec);
-        const pct = Math.min(100, Math.round((item.elapsedSec / Math.max(1, item.durationSec)) * 100));
-        html += `
-          <div class="tac-card">
-            <div class="card-row">
-              <div class="card-info">
-                <div class="card-name">🔬 ${def?.name || item.techId} → Lv.${item.targetLevel}</div>
-                <div class="card-sub">Researching offline & online...</div>
-              </div>
-              <span class="synergy-chip" id="lab-timer-${item.techId}">${formatTime(rem)}</span>
+    for (const item of this.state.labQueue) {
+      const def = LAB_TECHS.find((t) => t.id === item.techId);
+      const rem = Math.max(0, item.durationSec - item.elapsedSec);
+      const pct = Math.min(100, Math.round((item.elapsedSec / Math.max(1, item.durationSec)) * 100));
+      html += `
+        <div class="tac-card">
+          <div class="card-row">
+            <div class="card-info">
+              <div class="card-name">🔬 ${def?.name || item.techId} → Lv.${item.targetLevel}</div>
             </div>
-            <div class="milestone-track"><div class="milestone-fill" style="width:${pct}%"></div></div>
+            <span class="synergy-chip" id="lab-timer-${item.techId}">${formatTime(rem)}</span>
           </div>
-        `;
-      }
+          <div class="milestone-track"><div class="milestone-fill" style="width:${pct}%"></div></div>
+        </div>
+      `;
     }
 
     for (const def of LAB_TECHS) {
@@ -973,35 +968,30 @@ export class AppController {
               <div class="card-sub">${def.effectPerLevel} • ${formatTime(dur)}</div>
             </div>
             <button class="baked-btn primary card-cta" data-start-lab="${def.id}" ${canStart ? '' : 'disabled'}>
-              <span>${isMax ? 'MAXED' : queued ? 'ACTIVE' : 'RESEARCH'}</span>
+              <span>${isMax ? 'MAX' : queued ? 'ACTIVE' : 'START'}</span>
               ${!isMax && !queued ? `<span class="cost-line"><img src="./assets/icons/icon_core.png" alt="" />${cost}</span>` : ''}
             </button>
           </div>
-          <p class="justified-copy">${def.desc}</p>
         </div>
       `;
     }
 
-    // Expedition Prestige ("New Sector") + 4 Highway Biomes + Branching Perks
     html += `
-      <div class="section-subhead">Expedition Prestige — New Sector</div>
+      <div class="section-subhead">New Sector Prestige (Unlocks Stage 20)</div>
       <div class="tac-card">
         <div class="card-row">
           <div class="card-info">
-            <div class="card-name">Deploy to New Sector</div>
-            <div class="card-sub">Unspent Blueprints grant +12% Global DMG & Scrap each</div>
+            <div class="card-name">Deploy New Sector</div>
+            <div class="card-sub">Each Blueprint: +12% Permanent DMG & Scrap</div>
           </div>
           <button class="baked-btn nitro card-cta" id="btn-prestige-open" ${canPrestige ? '' : 'disabled'}>
-            <span>${canPrestige ? `+${bpGain} BP` : 'STAGE 20'}</span>
+            <span>${canPrestige ? `+${bpGain} BP` : 'STG 20'}</span>
             <span class="cost-line"><img src="./assets/icons/icon_blueprint.png" alt="" />PRESTIGE</span>
           </button>
         </div>
-        <p class="justified-copy">
-          Reset highway stage progress and car levels to secure permanent Convoy Blueprints, unlock higher-tier Highway Biomes, and invest in branching permanent command perks. Garage Chassis, Tech Lab, Codex, and Achievements remain permanent forever.
-        </p>
       </div>
 
-      <div class="section-subhead">Highway Biomes (Permanent Sector Unlocks)</div>
+      <div class="section-subhead">Highway Biomes</div>
       <div class="grid-2">
         ${BIOMES.map((b) => {
           const unlocked = this.state.unlockedBiomes.includes(b.id);
@@ -1010,18 +1000,18 @@ export class AppController {
           return `
             <div class="tac-card">
               <div class="card-name">${b.name}</div>
-              <div class="card-sub">${b.scrapMult}x Scrap • +${b.coreBonus} Boss Cores</div>
-              <button class="baked-btn ${active ? 'secondary' : 'primary'}" style="width:100%;font-size:10.5px" data-biome="${b.id}" ${
+              <div class="card-sub">${b.scrapMult}x Scrap • +${b.coreBonus} Core</div>
+              <button class="baked-btn ${active ? 'secondary' : 'primary'}" style="width:100%;font-size:11.5px" data-biome="${b.id}" ${
                 active || (!unlocked && !canBuy) ? 'disabled' : ''
               }>
-                ${active ? 'ACTIVE ROUTE' : unlocked ? 'DEPLOY HERE' : `UNLOCK (${b.blueprintCost} BP)`}
+                ${active ? 'ACTIVE' : unlocked ? 'DEPLOY' : `${b.blueprintCost} BP`}
               </button>
             </div>
           `;
         }).join('')}
       </div>
 
-      <div class="section-subhead">Branching Command Perks (Zero Gacha — 100% Deterministic)</div>
+      <div class="section-subhead">Permanent Command Perks (Zero Gacha)</div>
       ${PRESTIGE_PERKS.map((p) => {
         const lv = this.state.perks[p.id] || 0;
         const isMax = lv >= p.maxLevel;
@@ -1031,11 +1021,11 @@ export class AppController {
           <div class="tac-card">
             <div class="card-row">
               <div class="card-info">
-                <div class="card-name">[${p.branch}] ${p.name} <span class="lv-pill">Lv.${lv}/${p.maxLevel}</span></div>
+                <div class="card-name">${p.name} <span class="lv-pill">${p.branch} ${lv}/${p.maxLevel}</span></div>
                 <div class="card-sub">${p.desc}</div>
               </div>
               <button class="baked-btn secondary card-cta" data-perk="${p.id}" ${canBuy ? '' : 'disabled'}>
-                <span>${isMax ? 'MAX' : 'UPGRADE'}</span>
+                <span>${isMax ? 'MAX' : 'BUY'}</span>
                 ${!isMax ? `<span class="cost-line"><img src="./assets/icons/icon_blueprint.png" alt="" />${cost}</span>` : ''}
               </button>
             </div>
@@ -1047,33 +1037,24 @@ export class AppController {
     this.dockBodyEl.innerHTML = html;
 
     this.dockBodyEl.querySelectorAll<HTMLButtonElement>('[data-start-lab]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        this.startLabResearch(btn.dataset.startLab as LabTechId);
-      });
+      btn.addEventListener('click', () => this.startLabResearch(btn.dataset.startLab as LabTechId));
     });
-
     document.getElementById('btn-prestige-open')?.addEventListener('click', () => {
       audio.playClick();
       this.openModal('prestige_confirm');
     });
-
     this.dockBodyEl.querySelectorAll<HTMLButtonElement>('[data-biome]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        this.selectOrUnlockBiome(btn.dataset.biome as BiomeId);
-      });
+      btn.addEventListener('click', () => this.selectOrUnlockBiome(btn.dataset.biome as BiomeId));
     });
-
     this.dockBodyEl.querySelectorAll<HTMLButtonElement>('[data-perk]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        this.upgradePerk(btn.dataset.perk as PrestigePerkId);
-      });
+      btn.addEventListener('click', () => this.upgradePerk(btn.dataset.perk as PrestigePerkId));
     });
   }
 
   private renderCodexTab(): void {
     if (!this.dockBodyEl) return;
 
-    let html = `<div class="section-subhead">Achievements (Permanent Global Damage Bonuses)</div>`;
+    let html = `<div class="section-subhead">Achievements (+Global DMG)</div>`;
 
     for (const ach of ACHIEVEMENTS) {
       const val = this.getAchievementProgress(ach);
@@ -1085,11 +1066,11 @@ export class AppController {
         <div class="tac-card">
           <div class="card-row">
             <div class="card-info">
-              <div class="card-name">${ach.title} <span class="lv-pill">+${Math.round(ach.globalDmgBonus * 100)}% DMG</span></div>
+              <div class="card-name">${ach.title} <span class="lv-pill">+${Math.round(ach.globalDmgBonus * 100)}%</span></div>
               <div class="card-sub">${ach.desc}</div>
             </div>
             <button class="baked-btn ${ready ? 'primary' : 'secondary'} card-cta" data-ach="${ach.id}" ${ready ? '' : 'disabled'}>
-              <span>${claimed ? 'CLAIMED' : ready ? `CLAIM +${ach.rewardCores}` : `${Math.min(val, ach.target)}/${ach.target}`}</span>
+              <span>${claimed ? 'DONE' : ready ? `+${ach.rewardCores} CORES` : `${Math.min(val, ach.target)}/${ach.target}`}</span>
             </button>
           </div>
           <div class="milestone-track"><div class="milestone-fill" style="width:${pct}%"></div></div>
@@ -1097,7 +1078,7 @@ export class AppController {
       `;
     }
 
-    html += `<div class="section-subhead">Illustrated Enemy & Boss Codex (+3% Global DMG Each)</div>`;
+    html += `<div class="section-subhead">Enemy & Boss Codex (+3% DMG Each)</div>`;
 
     (Object.keys(ENEMY_DEFS) as EnemyTypeId[]).forEach((eid) => {
       const def = ENEMY_DEFS[eid];
@@ -1111,41 +1092,18 @@ export class AppController {
               ${def.isBoss ? `<span class="tier-tag">BOSS</span>` : ''}
             </div>
             <div class="card-info">
-              <div class="card-name">${discovered ? def.name : 'Unknown Hostile Machine'}</div>
-              <div class="card-sub">${discovered ? (def.isBoss ? 'Colossal Chase Boss • +3% DMG' : 'Rogue Raider • +3% DMG') : 'Encounter in highway combat to log'}</div>
+              <div class="card-name">${discovered ? def.name : 'Undiscovered Hostile'}</div>
+              <div class="card-sub">${discovered ? def.lore : 'Encounter in highway battle to unlock.'}</div>
             </div>
           </div>
-          ${discovered ? `<p class="justified-copy">${def.lore}</p>` : ''}
         </div>
       `;
     });
 
-    html += `<div class="section-subhead">Convoy Fleet Blueprints</div>`;
-    for (const u of CONVOY_UNITS) {
-      const unlocked = this.state.units[u.id].unlocked;
-      const spriteFile = u.id === 'rig' ? `rig_t${Math.min(3, this.state.chassisTier)}` : `car_${u.id}`;
-      html += `
-        <div class="tac-card">
-          <div class="card-row">
-            <div class="unit-thumb">
-              <img src="./assets/sprites/${spriteFile}.png" alt="${u.name}" style="${unlocked ? '' : 'filter:grayscale(1) opacity(0.5)'}" />
-            </div>
-            <div class="card-info">
-              <div class="card-name">${u.name}</div>
-              <div class="card-sub">${u.role} • Synergy: ${u.synergyName}</div>
-            </div>
-          </div>
-          <p class="justified-copy">${u.codexLore}</p>
-        </div>
-      `;
-    }
-
     this.dockBodyEl.innerHTML = html;
 
     this.dockBodyEl.querySelectorAll<HTMLButtonElement>('[data-ach]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        this.claimAchievement(btn.dataset.ach || '');
-      });
+      btn.addEventListener('click', () => this.claimAchievement(btn.dataset.ach || ''));
     });
   }
 
@@ -1160,8 +1118,8 @@ export class AppController {
     u.level = 1;
     this.state.stats.totalUpgrades += 1;
     this.advanceContracts('upgrades', 1);
-    audio.playUpgrade();
-    this.engine?.recalcStats(false);
+    audio.playCarCoupled();
+    this.engine?.recalcStats(false, id);
     this.showToast(`${def.name} coupled onto convoy!`, 'gold');
     persistSaveState(this.state);
     this.renderDock();
@@ -1171,9 +1129,7 @@ export class AppController {
     const u = this.state.units[id];
     if (!u.unlocked) return;
     let totalCost = 0;
-    for (let i = 0; i < count; i++) {
-      totalCost += getUnitUpgradeCost(id, u.level + i);
-    }
+    for (let i = 0; i < count; i++) totalCost += getUnitUpgradeCost(id, u.level + i);
     if (this.state.scrap < totalCost) return;
 
     const prevTier = getVisualTier(u.level);
@@ -1190,7 +1146,7 @@ export class AppController {
       this.showToast(`MILESTONE SPIKE! ${UNIT_MAP[id].name} Lv.${u.level}!`, 'gold');
     }
     if (getVisualTier(u.level) > prevTier) {
-      this.showToast(`${UNIT_MAP[id].name} evolved to Visual Tier ${getVisualTier(u.level)}!`, 'gold');
+      this.showToast(`${UNIT_MAP[id].name} evolved to Tier ${getVisualTier(u.level)}!`, 'gold');
     }
     if (!silent) {
       persistSaveState(this.state);
@@ -1205,8 +1161,8 @@ export class AppController {
     if (!next || this.state.techCores < next.coreCost) return;
     this.state.techCores -= next.coreCost;
     this.state.chassisTier = next.tier;
-    audio.playUpgrade();
-    this.engine?.recalcStats(true);
+    audio.playCarCoupled();
+    this.engine?.recalcStats(true, 'rig');
     this.showToast(`Flagship evolved to ${next.name}!`, 'gold');
     persistSaveState(this.state);
     this.renderDock();
@@ -1230,7 +1186,7 @@ export class AppController {
       elapsedSec: 0
     });
     audio.playUpgrade();
-    this.showToast(`Researching ${def.name} Lv.${lv + 1} (continues offline!)`, 'info');
+    this.showToast(`Researching ${def.name} Lv.${lv + 1}!`, 'info');
     persistSaveState(this.state);
     this.renderDock();
   }
@@ -1245,7 +1201,8 @@ export class AppController {
 
     const headstart = this.state.perks.economy_headstart || 0;
     this.state.stage = 1 + headstart;
-    this.state.scrap = 35 + headstart * 280;
+    this.state.farmingPreviousStage = false;
+    this.state.scrap = 30 + headstart * 240;
     this.state.units = {
       rig: { unlocked: true, level: 1 },
       gatling: { unlocked: false, level: 0 },
@@ -1260,7 +1217,7 @@ export class AppController {
     this.engine?.startStage(this.state.stage);
     persistSaveState(this.state);
     this.closeModal();
-    this.showToast(`New Sector Expedition launched! Earned +${bp} Blueprints!`, 'gold');
+    this.showToast(`New Sector launched! +${bp} Blueprints!`, 'gold');
     this.renderDock();
     void platform.showNaturalBreakInterstitial();
   }
@@ -1272,7 +1229,7 @@ export class AppController {
       if (this.state.blueprints < biome.blueprintCost) return;
       this.state.blueprints -= biome.blueprintCost;
       this.state.unlockedBiomes.push(id);
-      this.showToast(`Unlocked Highway Biome: ${biome.name}!`, 'gold');
+      this.showToast(`Unlocked: ${biome.name}!`, 'gold');
     }
     this.state.activeBiome = id;
     audio.playUpgrade();
@@ -1311,14 +1268,14 @@ export class AppController {
     const c = this.state.activeContracts[index];
     if (!c || c.progress < c.target) return;
     const stats = computeConvoyStats(this.state, false);
-    const scrap = Math.max(40, getEstimatedStageScrap(this.state, stats) * c.rewardScrapMult);
+    const scrap = Math.max(35, getEstimatedStageScrap(this.state, stats) * c.rewardScrapMult);
     this.state.scrap += scrap;
     this.state.techCores += c.rewardCores;
     this.state.contractsCompleted += 1;
     this.state.activeContracts[index] = createReplacementContract(index, this.state.contractsCompleted, this.state.stage);
     audio.playUpgrade();
     this.engine?.recalcStats(false);
-    this.showToast(`Contract Cleared! +${formatNum(scrap)} Scrap & +${c.rewardCores} Cores`, 'gold');
+    this.showToast(`+${formatNum(scrap)} Scrap & +${c.rewardCores} Cores!`, 'gold');
     persistSaveState(this.state);
     this.renderDock();
   }
@@ -1358,12 +1315,12 @@ export class AppController {
     this.state.techCores += ach.rewardCores;
     audio.playUpgrade();
     this.engine?.recalcStats(false);
-    this.showToast(`Achievement Unlocked: ${ach.title} (+${Math.round(ach.globalDmgBonus * 100)}% Global DMG)!`, 'gold');
+    this.showToast(`${ach.title}: +${Math.round(ach.globalDmgBonus * 100)}% Global DMG!`, 'gold');
     persistSaveState(this.state);
     this.renderDock();
   }
 
-  // ============== DAILY REWARDS LOGIC ==============
+  // ============== DAILY REWARDS ==============
   private getTodayKey(): string {
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -1378,7 +1335,7 @@ export class AppController {
     const idx = this.state.daily.dayIndex % 7;
     const entry = DAILY_REWARDS[idx];
     const stats = computeConvoyStats(this.state, false);
-    const scrap = Math.max(80, getEstimatedStageScrap(this.state, stats) * entry.scrapMult);
+    const scrap = Math.max(60, getEstimatedStageScrap(this.state, stats) * entry.scrapMult);
     this.state.scrap += scrap;
     this.state.techCores += entry.cores;
     this.state.daily.lastClaimDate = this.getTodayKey();
@@ -1388,13 +1345,12 @@ export class AppController {
 
     audio.playUpgrade();
     persistSaveState(this.state);
-    this.showToast(`${entry.label} Claimed: +${formatNum(scrap)} Scrap & +${entry.cores} Cores!`, 'gold');
+    this.showToast(`${entry.label}: +${formatNum(scrap)} Scrap & +${entry.cores} Cores!`, 'gold');
     this.closeModal();
     this.renderDock();
   }
 
-  // ============== MODALS (ONBOARDING, SETTINGS, DAILY, OFFLINE, BOSS RETRY, PRESTIGE, AD) ==============
-
+  // ============== MODALS ==============
   private openModal(kind: ModalKind): void {
     this.activeModal = kind;
     this.renderModal();
@@ -1419,19 +1375,19 @@ export class AppController {
     if (this.activeModal === 'onboarding') {
       const steps = [
         {
-          title: 'Command the Iron Convoy',
+          title: 'Roll Out & Fire',
           imgs: ['./assets/sprites/rig_t1.png', './assets/sprites/enemy_buggy.png'],
-          body: 'Your armored Flagship Rig rolls continuously along the desert highway, automatically intercepting rogue mechanical raiders and collecting Scrap. Tap anywhere on enemies for support fire or sit back as your battle train clears waves.'
+          body: 'Your Iron Flagship fires automatically at raiders. Tap enemies for extra shots and collect Scrap.'
         },
         {
-          title: 'Couple War Cars & Hit Spikes',
+          title: 'Couple Modular Cars',
           imgs: ['./assets/sprites/car_gatling.png', './assets/sprites/car_missile.png'],
-          body: 'Couple up to 6 modular battle cars—Gatling, Homing Missiles, Repair Drones, Energy Shields, and Railguns. Every Level 10, 25, 50, 75, and 100 unlocks explosive 2x–3x power spikes and visual armor evolutions!'
+          body: 'Unlock up to 6 war cars for synergies. Hit Lv. 10, 25, 50, 75 & 100 for 2x–3x power spikes!'
         },
         {
-          title: 'Overdrive, Bosses & New Sectors',
+          title: 'Counter Colossal Bosses',
           imgs: ['./assets/sprites/boss_juggernaut.png', './assets/sprites/supply_drone.png'],
-          body: 'Ignite Nitro Overdrive, fire tactical Ultimates against Colossal Chase Bosses every 10 stages, and tap Supply Air-Drop Drones overhead. Your Tech Lab and Scrap Vault keep running even while offline!'
+          body: 'Interrupt Boss Siege volleys with EMP Pulse, ignite Nitro Overdrive, and tap overhead Supply Drones.'
         }
       ];
       const cur = steps[this.onboardingStep];
@@ -1451,10 +1407,10 @@ export class AppController {
               <div class="onboard-dots">
                 ${steps.map((_, i) => `<span class="onboard-dot ${i === this.onboardingStep ? 'active' : ''}"></span>`).join('')}
               </div>
-              <div style="display:flex;gap:8px;justify-content:flex-end">
-                <button class="baked-btn secondary" id="ob-skip" style="font-size:11px">SKIP</button>
-                <button class="baked-btn primary" id="ob-next" style="flex:1;font-size:12px">
-                  ${this.onboardingStep < 2 ? 'NEXT BRIEFING →' : 'LAUNCH CONVOY!'}
+              <div style="display:flex;gap:8px">
+                <button class="baked-btn secondary" id="ob-skip" style="font-size:12px">SKIP</button>
+                <button class="baked-btn primary" id="ob-next" style="flex:1;font-size:13px">
+                  ${this.onboardingStep < 2 ? 'NEXT →' : 'DEPLOY CONVOY!'}
                 </button>
               </div>
             </div>
@@ -1480,7 +1436,7 @@ export class AppController {
           this.state.onboardingDone = true;
           persistSaveState(this.state);
           this.closeModal();
-          this.showToast('Convoy deployed! Upgrade cars below to dominate Stage 1!', 'gold');
+          this.showToast('Convoy rolling! Upgrade cars below!', 'gold');
         }
       });
       return;
@@ -1493,27 +1449,26 @@ export class AppController {
         <div class="modal-backdrop">
           <div class="modal-box">
             <div class="modal-header">
-              <div class="modal-title">7-Day Convoy Supply Drop</div>
+              <div class="modal-title">7-Day Supply Drop</div>
               <button class="modal-close" id="m-close">✕</button>
             </div>
             <div class="modal-body">
-              <p class="justified-copy">Report back daily to collect escalating highway Scrap reserves and Tech Cores for permanent Tech Lab research and Flagship Chassis upgrades.</p>
               <div class="daily-grid">
                 ${DAILY_REWARDS.map((d, i) => {
                   const claimed = this.state.daily.claimedDays.includes(i);
                   const isCurrent = i === curIdx && claimable;
                   return `
                     <div class="daily-cell ${i === 6 ? 'day7' : ''} ${isCurrent ? 'current' : ''} ${claimed ? 'claimed' : ''}">
-                      <strong style="font-size:11px">${d.label}</strong>
-                      <img src="./assets/icons/icon_core.png" style="width:24px;height:24px" alt="" />
-                      <span style="font-size:10px;font-weight:800">+${d.cores} Cores</span>
-                      <span style="font-size:9px;color:var(--ink-muted)">${claimed ? 'CLAIMED' : `${d.scrapMult}x Scrap`}</span>
+                      <strong style="font-size:12.5px">${d.label}</strong>
+                      <img src="./assets/icons/icon_core.png" style="width:26px;height:26px" alt="" />
+                      <span style="font-size:12px;font-weight:900">+${d.cores} Cores</span>
+                      <span style="font-size:11px;color:var(--ink-secondary)">${claimed ? 'DONE' : `${d.scrapMult}x Scrap`}</span>
                     </div>
                   `;
                 }).join('')}
               </div>
-              <button class="baked-btn primary" id="btn-claim-daily" style="width:100%" ${claimable ? '' : 'disabled'}>
-                ${claimable ? `CLAIM DAY ${curIdx + 1} REWARD` : 'ALREADY CLAIMED TODAY — SEE YOU TOMORROW'}
+              <button class="baked-btn primary" id="btn-claim-daily" style="width:100%;font-size:13px" ${claimable ? '' : 'disabled'}>
+                ${claimable ? `CLAIM DAY ${curIdx + 1}` : 'CLAIMED TODAY'}
               </button>
             </div>
           </div>
@@ -1530,24 +1485,19 @@ export class AppController {
         <div class="modal-backdrop">
           <div class="modal-box">
             <div class="modal-header">
-              <div class="modal-title">Welcome Back, Commander</div>
+              <div class="modal-title">Offline Haul Ready</div>
               <button class="modal-close" id="m-close">✕</button>
             </div>
             <div class="modal-body">
-              <p class="justified-copy">While you were away for <strong>${formatTime(rep.elapsedSec)}</strong> (vaulted up to ${formatTime(rep.cappedSec)}), your autonomous convoy patrolled Stage ${this.state.stage} and salvaged heavy reserves.</p>
+              <p class="justified-copy">Away for <strong>${formatTime(rep.elapsedSec)}</strong> (cap ${formatTime(rep.cappedSec)}). Your convoy patrolled Stage ${this.state.stage}.</p>
               <div class="tac-card" style="text-align:center">
-                <div style="font-size:11px;color:var(--ink-muted);font-weight:800">OFFLINE SCRAP HAUL</div>
-                <div style="font-size:22px;font-weight:900;color:var(--accent-amber)">+${formatNum(rep.scrapEarned)} SCRAP</div>
-                ${
-                  rep.completedLabNames.length > 0
-                    ? `<div class="synergy-chip" style="justify-content:center">Completed Lab: ${rep.completedLabNames.join(', ')}</div>`
-                    : ''
-                }
+                <div style="font-size:24px;font-weight:900;color:var(--accent-amber)">+${formatNum(rep.scrapEarned)} SCRAP</div>
+                ${rep.completedLabNames.length > 0 ? `<div class="synergy-chip" style="justify-content:center">Lab Done: ${rep.completedLabNames.join(', ')}</div>` : ''}
               </div>
               <div style="display:flex;gap:8px">
-                <button class="baked-btn secondary" id="off-claim-1x" style="flex:1;font-size:11px">CLAIM 1x</button>
-                <button class="baked-btn primary" id="off-claim-2x" style="flex:1.4;font-size:11px">
-                  ${this.state.removeAdsPurchased ? 'CLAIM 2x FREE!' : 'WATCH AD • 2x HAUL'}
+                <button class="baked-btn secondary" id="off-claim-1x" style="flex:1;font-size:12px">CLAIM 1x</button>
+                <button class="baked-btn primary" id="off-claim-2x" style="flex:1.4;font-size:12px">
+                  ${this.state.removeAdsPurchased ? 'CLAIM 2x FREE' : 'AD • 2x HAUL'}
                 </button>
               </div>
             </div>
@@ -1560,14 +1510,14 @@ export class AppController {
         this.pendingOffline = null;
         audio.playUpgrade();
         persistSaveState(this.state);
-        this.showToast(`Claimed +${formatNum(gain)} Offline Scrap!`, 'gold');
+        this.showToast(`+${formatNum(gain)} Offline Scrap!`, 'gold');
         this.closeModal();
         this.renderDock();
       };
       document.getElementById('m-close')?.addEventListener('click', () => finalizeOffline(1));
       document.getElementById('off-claim-1x')?.addEventListener('click', () => finalizeOffline(1));
       document.getElementById('off-claim-2x')?.addEventListener('click', async () => {
-        const ok = await platform.showRewardedAd('2x Offline Scrap Earnings', (lbl) => this.promptSimulatedAd(lbl));
+        const ok = await platform.showRewardedAd('2x Offline Scrap', (lbl) => this.promptSimulatedAd(lbl));
         if (ok) finalizeOffline(2);
       });
       return;
@@ -1578,15 +1528,15 @@ export class AppController {
         <div class="modal-backdrop">
           <div class="modal-box">
             <div class="modal-header">
-              <div class="modal-title">Stage ${this.failedBossStage} Chase Boss</div>
+              <div class="modal-title">Boss Stage ${this.failedBossStage}</div>
               <button class="modal-close" id="m-close">✕</button>
             </div>
             <div class="modal-body">
-              <p class="justified-copy">The Colossal Chase Boss outlasted the timer. Your convoy has regrouped on Stage ${this.state.stage} to farm extra Scrap—or trigger an emergency Shield Refill & instant Boss Rematch now!</p>
+              <p class="justified-copy">Farm Stage ${this.state.stage} to hit your next Milestone Spike, then tap <strong>FIGHT BOSS</strong>—or refill Armor & Shield for an instant rematch!</p>
               <div style="display:flex;gap:8px">
-                <button class="baked-btn secondary" id="boss-farm" style="flex:1;font-size:11px">FARM STAGE ${this.state.stage}</button>
-                <button class="baked-btn nitro" id="boss-retry-ad" style="flex:1.4;font-size:11px">
-                  ${this.state.removeAdsPurchased ? 'FREE REMATCH + SHIELD' : 'WATCH AD • RETRY BOSS'}
+                <button class="baked-btn secondary" id="boss-farm" style="flex:1;font-size:12px">FARM STG ${this.state.stage}</button>
+                <button class="baked-btn nitro" id="boss-retry-ad" style="flex:1.4;font-size:12px">
+                  ${this.state.removeAdsPurchased ? 'FREE REMATCH' : 'AD • RETRY BOSS'}
                 </button>
               </div>
             </div>
@@ -1596,14 +1546,12 @@ export class AppController {
       document.getElementById('m-close')?.addEventListener('click', () => this.closeModal());
       document.getElementById('boss-farm')?.addEventListener('click', () => this.closeModal());
       document.getElementById('boss-retry-ad')?.addEventListener('click', async () => {
-        const ok = await platform.showRewardedAd('Full Shield Refill & Boss Rematch', (lbl) =>
-          this.promptSimulatedAd(lbl)
-        );
+        const ok = await platform.showRewardedAd('Shield Refill & Boss Rematch', (lbl) => this.promptSimulatedAd(lbl));
         if (ok) {
           this.state.stage = this.failedBossStage;
           this.engine?.refillArmorAndRetryBoss();
           this.closeModal();
-          this.showToast(`Full Armor & Shield Refilled! Engaging Stage ${this.failedBossStage} Boss!`, 'gold');
+          this.showToast(`Armor & Shield Refilled! Engaging Stage ${this.failedBossStage}!`, 'gold');
         }
       });
       return;
@@ -1615,14 +1563,14 @@ export class AppController {
         <div class="modal-backdrop">
           <div class="modal-box">
             <div class="modal-header">
-              <div class="modal-title">Confirm New Sector Expedition</div>
+              <div class="modal-title">Deploy New Sector?</div>
               <button class="modal-close" id="m-close">✕</button>
             </div>
             <div class="modal-body">
-              <p class="justified-copy">Launching a New Sector expedition secures <strong>+${bp} Convoy Blueprints</strong> (each granting permanent +12% Global Damage & Scrap) and lets you unlock new Highway Biomes and Command Perks. Current Stage and Car Levels reset to Stage ${1 + (this.state.perks.economy_headstart || 0)}.</p>
+              <p class="justified-copy">Claim <strong>+${bp} Convoy Blueprints</strong> (+12% permanent DMG & Scrap each). Stage & Car Levels reset; Chassis, Lab, Biomes & Codex stay forever.</p>
               <div style="display:flex;gap:8px">
-                <button class="baked-btn secondary" id="p-cancel" style="flex:1">CANCEL</button>
-                <button class="baked-btn nitro" id="p-go" style="flex:1.4">LAUNCH (+${bp} BP)</button>
+                <button class="baked-btn secondary" id="p-cancel" style="flex:1;font-size:12px">CANCEL</button>
+                <button class="baked-btn nitro" id="p-go" style="flex:1.4;font-size:12px">LAUNCH (+${bp} BP)</button>
               </div>
             </div>
           </div>
@@ -1642,16 +1590,16 @@ export class AppController {
               <div class="modal-title">Rewarded Ad Preview</div>
             </div>
             <div class="modal-body" style="text-align:center">
-              <p class="justified-copy">On Android devices, this opt-in placement plays an official Google AdMob Rewarded Video for: <strong>${this.adSimLabel}</strong>.</p>
-              <div class="milestone-track"><div class="milestone-fill" id="ad-sim-bar" style="width:10%"></div></div>
-              <button class="baked-btn primary" id="ad-sim-claim" disabled style="width:100%">Completing Preview (2s)...</button>
+              <p class="justified-copy">Reward: <strong>${this.adSimLabel}</strong></p>
+              <div class="milestone-track"><div class="milestone-fill" id="ad-sim-bar" style="width:15%"></div></div>
+              <button class="baked-btn primary" id="ad-sim-claim" disabled style="width:100%;font-size:13px">Loading (2s)...</button>
             </div>
           </div>
         </div>
       `;
       const bar = document.getElementById('ad-sim-bar');
       const btn = document.getElementById('ad-sim-claim') as HTMLButtonElement | null;
-      let pct = 10;
+      let pct = 15;
       const timer = window.setInterval(() => {
         pct += 30;
         if (bar) bar.style.width = `${Math.min(100, pct)}%`;
@@ -1662,7 +1610,7 @@ export class AppController {
             btn.textContent = 'CLAIM REWARD!';
           }
         }
-      }, 450);
+      }, 420);
       btn?.addEventListener('click', () => {
         const res = this.adSimResolve;
         this.adSimResolve = null;
@@ -1678,12 +1626,12 @@ export class AppController {
         <div class="modal-backdrop">
           <div class="modal-box">
             <div class="modal-header">
-              <div class="modal-title">Settings, Store & About</div>
+              <div class="modal-title">Settings & Studio</div>
               <button class="modal-close" id="m-close">✕</button>
             </div>
             <div class="modal-body">
               <div class="setting-row">
-                <strong>Display Theme</strong>
+                <strong>Theme</strong>
                 <div class="buy-mult-group">
                   <button class="mult-chip ${s.theme === 'light' ? 'active' : ''}" id="th-light">Light</button>
                   <button class="mult-chip ${s.theme === 'dark' ? 'active' : ''}" id="th-dark">Dark</button>
@@ -1701,7 +1649,7 @@ export class AppController {
               </div>
 
               <div class="setting-row">
-                <strong>Mute All Audio (No Music BGM)</strong>
+                <strong>Mute Audio</strong>
                 <input type="checkbox" id="chk-mute" ${s.muted ? 'checked' : ''} />
               </div>
 
@@ -1711,7 +1659,7 @@ export class AppController {
               </div>
 
               <div class="setting-row">
-                <strong>Floating Damage Numbers</strong>
+                <strong>Damage Numbers</strong>
                 <input type="checkbox" id="chk-nums" ${s.floatingNumbers ? 'checked' : ''} />
               </div>
 
@@ -1724,39 +1672,41 @@ export class AppController {
                   : ''
               }
 
-              <div class="section-subhead">In-App Purchase (No Ads Forever)</div>
               <div class="tac-card">
-                <div class="card-name">Remove Ads Pack — ${REMOVE_ADS_PRICE}</div>
-                <p class="justified-copy">Permanently removes all Banner and Interstitial ads and grants instant ad-free access to 2x Offline Earnings, Nitro Frenzy, Boss Rematch, and Lab Boosts.</p>
+                <div class="card-name">Remove Ads — ${REMOVE_ADS_PRICE}</div>
+                <div class="card-sub">No Banners/Interstitials + Free 2x Offline & Boosts forever.</div>
                 <div style="display:flex;gap:6px">
-                  <button class="baked-btn primary" id="btn-iap-buy" style="flex:1.4;font-size:11px" ${
+                  <button class="baked-btn primary" id="btn-iap-buy" style="flex:1.4;font-size:12px" ${
                     this.state.removeAdsPurchased ? 'disabled' : ''
                   }>
-                    ${this.state.removeAdsPurchased ? 'OWNED — AD-FREE' : `REMOVE ADS (${REMOVE_ADS_PRICE})`}
+                    ${this.state.removeAdsPurchased ? 'OWNED' : `BUY ${REMOVE_ADS_PRICE}`}
                   </button>
-                  <button class="baked-btn secondary" id="btn-iap-restore" style="flex:1;font-size:11px">RESTORE</button>
+                  <button class="baked-btn secondary" id="btn-iap-restore" style="flex:1;font-size:12px">RESTORE</button>
                 </div>
               </div>
 
-              <div class="section-subhead">Community & Studio</div>
               <div class="grid-2">
-                <button class="baked-btn secondary" id="btn-rate" style="font-size:11px">★ RATE GAME</button>
-                <button class="baked-btn secondary" id="btn-share" style="font-size:11px">↗ SHARE PROGRESS</button>
+                <button class="baked-btn secondary" id="btn-rate" style="font-size:12px">★ RATE</button>
+                <button class="baked-btn secondary" id="btn-share" style="font-size:12px">↗ SHARE</button>
+              </div>
+
+              <div class="grid-2">
+                <button class="baked-btn secondary" id="btn-replay-cine" style="font-size:11.5px">▶ INTRO VO</button>
+                <button class="baked-btn secondary" id="btn-replay-ob" style="font-size:11.5px">? TUTORIAL</button>
               </div>
 
               <div class="f7-about-card">
                 <img src="./assets/brand/f7_mark.svg" alt="F7 Developer" />
                 <div>
-                  <div style="font-weight:900;font-size:13px;color:#fbbf24">F7 DEVELOPER</div>
-                  <div style="font-size:10.5px;color:#cbd5e1">Iron Convoy: Idle Battle • v1.0.0</div>
+                  <div style="font-weight:900;font-size:14px;color:#fbbf24">F7 DEVELOPER</div>
+                  <div style="font-size:12px;color:#e2e8f0">Iron Convoy: Idle Battle • v1.0.0</div>
                 </div>
               </div>
               <p class="justified-copy">
-                Crafted by F7 Developer with bespoke cel-shaded tactical art, Blender-baked industrial UI plates, non-musical mechanical audio, and zero paid gacha mechanics. Built for reliable offline play and locked 60 FPS performance on Android.
+                Built by F7 Developer for smooth 60 FPS Android play, non-musical mechanical audio, offline progression, and zero paid gacha.
               </p>
 
-              <button class="baked-btn secondary" id="btn-replay-ob" style="font-size:11px">REPLAY 3-STEP TUTORIAL</button>
-              <button class="baked-btn nitro" id="btn-reset-save" style="font-size:11px">RESET PROGRESS</button>
+              <button class="baked-btn nitro" id="btn-reset-save" style="font-size:12px">RESET PROGRESS</button>
             </div>
           </div>
         </div>
@@ -1779,7 +1729,6 @@ export class AppController {
         persistSaveState(this.state);
         this.renderModal();
       });
-
       document.getElementById('vol-sfx')?.addEventListener('input', (e) => {
         const val = Number((e.target as HTMLInputElement).value) / 100;
         this.state.settings.sfxVolume = val;
@@ -1847,6 +1796,12 @@ export class AppController {
         this.showToast('Convoy stats ready to share!', 'info');
       });
 
+      document.getElementById('btn-replay-cine')?.addEventListener('click', () => {
+        audio.unlock();
+        audio.playClick();
+        void this.replayCinematic();
+      });
+
       document.getElementById('btn-replay-ob')?.addEventListener('click', () => {
         audio.playClick();
         this.onboardingStep = 0;
@@ -1854,13 +1809,13 @@ export class AppController {
       });
 
       document.getElementById('btn-reset-save')?.addEventListener('click', () => {
-        if (window.confirm('Reset all Iron Convoy progress? This cannot be undone.')) {
+        if (window.confirm('Reset all Iron Convoy progress?')) {
           this.state = resetSaveState();
           this.engine?.setStateRef(this.state);
           this.applyTheme(this.state.settings.theme);
           this.closeModal();
           this.renderDock();
-          this.showToast('Convoy progress reset cleanly.', 'info');
+          this.showToast('Progress reset.', 'info');
         }
       });
     }
@@ -1869,7 +1824,7 @@ export class AppController {
   private applyTheme(mode: 'light' | 'dark'): void {
     document.documentElement.setAttribute('data-theme', mode);
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', mode === 'light' ? '#F4EFE6' : '#0F1620');
+    if (meta) meta.setAttribute('content', mode === 'light' ? '#F4EFE6' : '#0C121B');
   }
 
   private showToast(msg: string, tone: 'info' | 'gold' | 'danger' = 'info'): void {
@@ -1878,8 +1833,6 @@ export class AppController {
     item.className = `toast-item ${tone}`;
     item.textContent = msg;
     this.toastStackEl.appendChild(item);
-    setTimeout(() => {
-      item.remove();
-    }, 3200);
+    setTimeout(() => item.remove(), 3100);
   }
 }

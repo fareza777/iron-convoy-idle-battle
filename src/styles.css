@@ -1,48 +1,63 @@
 /* ==========================================================================
-   IRON CONVOY: IDLE BATTLE — Blender-Baked 9-Slice Tactical UI & Theme System
-   Default: Crisp Sunlit Canyon Light Mode | Switchable: Tactical Night Ops
+   IRON CONVOY: IDLE BATTLE — AAA-Indie Blender-Baked 9-Slice Tactical UI
+   High-Contrast Typography (Light Default + Dark Night Ops) & Spring Tweens
    ========================================================================== */
 
 :root,
 [data-theme='light'] {
   --bg-app: #efe9de;
-  --bg-dock: #e8e0d2;
-  --bg-surface: #f8f5ee;
-  --bg-inset: #e2dacb;
-  --ink-primary: #1a232e;
-  --ink-secondary: #4a5766;
-  --ink-muted: #6c7886;
-  --accent-amber: #d96b12;
+  --bg-dock: #e4dbcb;
+  --bg-surface: #fbf8f2;
+  --bg-inset: #e4dcca;
+  --ink-primary: #111827;
+  --ink-secondary: #334155;
+  --ink-muted: #475569;
+  --accent-amber: #c95a0a;
   --accent-amber-bright: #f59e0b;
-  --accent-cyan: #0891b2;
+  --accent-cyan: #0369a1;
   --accent-green: #15803d;
   --accent-red: #dc2626;
-  --border-subtle: rgba(34, 48, 64, 0.16);
-  --shadow-card: 0 3px 8px rgba(24, 34, 46, 0.12);
+  --border-subtle: rgba(17, 24, 39, 0.20);
+  --shadow-card: 0 3px 9px rgba(17, 24, 39, 0.13);
 
-  /* Blender-Baked 9-Slice Frame Sources */
+  /* Blender-Baked 9-Slice Frame Sources (Light) */
   --gui-panel: url('/assets/gui/panel_light.png');
   --gui-card: url('/assets/gui/card_light.png');
+  --gui-tab-active: url('/assets/gui/tab_active.png');
+  --gui-tab-inactive: url('/assets/gui/tab_inactive.png');
+  --gui-btn-disabled: url('/assets/gui/btn_primary_disabled.png');
+  --tab-ink-active: #111827;
+  --tab-ink-inactive: #334155;
+  --btn-disabled-ink: #1e293b;
+  --btn-disabled-shadow: 0 1px 0 rgba(255, 255, 255, 0.6);
 }
 
 [data-theme='dark'] {
-  --bg-app: #0f1620;
-  --bg-dock: #141d28;
-  --bg-surface: #1b2634;
-  --bg-inset: #101822;
+  --bg-app: #0c121b;
+  --bg-dock: #101824;
+  --bg-surface: #182332;
+  --bg-inset: #0e1621;
   --ink-primary: #f8fafc;
-  --ink-secondary: #d4e0ec;
-  --ink-muted: #a9bbd0;
-  --accent-amber: #f59e0b;
-  --accent-amber-bright: #fbbf24;
-  --accent-cyan: #22d3ee;
+  --ink-secondary: #e2e8f0;
+  --ink-muted: #cbd5e1;
+  --accent-amber: #fbbf24;
+  --accent-amber-bright: #fcd34d;
+  --accent-cyan: #38bdf8;
   --accent-green: #4ade80;
   --accent-red: #f87171;
-  --border-subtle: rgba(148, 163, 184, 0.22);
-  --shadow-card: 0 4px 12px rgba(0, 0, 0, 0.42);
+  --border-subtle: rgba(203, 213, 225, 0.24);
+  --shadow-card: 0 4px 14px rgba(0, 0, 0, 0.48);
 
+  /* Dedicated Blender-Baked 9-Slice Frame Sources (Dark) */
   --gui-panel: url('/assets/gui/panel_dark.png');
   --gui-card: url('/assets/gui/card_dark.png');
+  --gui-tab-active: url('/assets/gui/tab_dark_active.png');
+  --gui-tab-inactive: url('/assets/gui/tab_dark_inactive.png');
+  --gui-btn-disabled: url('/assets/gui/btn_dark_disabled.png');
+  --tab-ink-active: #fef3c7;
+  --tab-ink-inactive: #cbd5e1;
+  --btn-disabled-ink: #e2e8f0;
+  --btn-disabled-shadow: 0 1px 2px rgba(0, 0, 0, 0.75);
 }
 
 * {
@@ -62,8 +77,9 @@ body {
   background: var(--bg-app);
   color: var(--ink-primary);
   font-family: 'Segoe UI', system-ui, -apple-system, Roboto, 'Helvetica Neue', sans-serif;
-  font-size: 14px;
-  line-height: 1.35;
+  font-size: 15px;
+  line-height: 1.38;
+  font-variant-numeric: tabular-nums;
 }
 
 #app {
@@ -71,10 +87,9 @@ body {
   height: 100%;
   display: flex;
   justify-content: center;
-  background: #141920;
+  background: #0b0f16;
 }
 
-/* Portrait Mobile Shell (Full bleed on Android, crisp mobile frame on desktop preview) */
 .game-shell {
   position: relative;
   width: 100%;
@@ -89,18 +104,18 @@ body {
 }
 
 html.has-native-banner .game-shell {
-  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 56px);
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 58px);
 }
 
-/* ================= TOP 58% LIVE ANIMATED CONVOY BATTLEFIELD ================= */
+/* ================= TOP 55% LIVE ANIMATED CONVOY BATTLEFIELD ================= */
 .battle-stage {
   position: relative;
-  flex: 0 0 56%;
-  min-height: 300px;
+  flex: 0 0 55%;
+  min-height: 310px;
   width: 100%;
   overflow: hidden;
   background: #4fa9e8;
-  border-bottom: 3px solid #2b3643;
+  border-bottom: 3px solid #1e293b;
 }
 
 #battle-canvas {
@@ -110,12 +125,11 @@ html.has-native-banner .game-shell {
   touch-action: manipulation;
 }
 
-/* Top Floating Currency & Stage HUD */
 .hud-top {
   position: absolute;
-  top: 6px;
-  left: 6px;
-  right: 6px;
+  top: 7px;
+  left: 7px;
+  right: 7px;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -127,127 +141,158 @@ html.has-native-banner .game-shell {
 .hud-currencies {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 5px;
   pointer-events: auto;
 }
 
 .curr-pill {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 3px 8px 3px 4px;
-  background: rgba(18, 25, 34, 0.84);
-  border: 1.5px solid rgba(255, 255, 255, 0.22);
-  border-radius: 6px;
-  color: #f8fafc;
-  font-weight: 800;
-  font-size: 12px;
+  gap: 5px;
+  padding: 4px 9px 4px 5px;
+  background: rgba(12, 18, 28, 0.88);
+  border: 1.5px solid rgba(255, 255, 255, 0.28);
+  border-radius: 7px;
+  color: #ffffff;
+  font-weight: 900;
+  font-size: 13.5px;
   letter-spacing: 0.2px;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+  box-shadow: 0 2px 7px rgba(0, 0, 0, 0.35);
+  transition: transform 0.14s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.curr-pill.pop {
+  transform: scale(1.1);
 }
 
 .curr-pill img {
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   object-fit: contain;
 }
 
 .hud-actions-top {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   pointer-events: auto;
 }
 
 .hud-mini-btn {
   position: relative;
-  border: 1.5px solid rgba(255, 255, 255, 0.28);
-  background: rgba(20, 29, 40, 0.88);
-  color: #f8fafc;
-  font-weight: 800;
-  font-size: 11px;
-  height: 28px;
-  min-width: 30px;
-  padding: 0 7px;
-  border-radius: 6px;
+  border: 1.5px solid rgba(255, 255, 255, 0.32);
+  background: rgba(15, 23, 36, 0.90);
+  color: #ffffff;
+  font-weight: 900;
+  font-size: 13px;
+  height: 32px;
+  min-width: 34px;
+  padding: 0 9px;
+  border-radius: 7px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.32);
   transition: transform 0.08s ease;
 }
 
 .hud-mini-btn:active {
-  transform: scale(0.93);
+  transform: scale(0.92);
 }
 
 .hud-mini-btn.speed-active {
-  background: linear-gradient(180deg, #f59e0b, #c2590c);
+  background: linear-gradient(180deg, #fbbf24, #d97706);
   color: #111827;
-  border-color: #fde68a;
+  border-color: #fef3c7;
 }
 
 .notif-dot {
   position: absolute;
-  top: -3px;
-  right: -3px;
-  width: 9px;
-  height: 9px;
+  top: -4px;
+  right: -4px;
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
   background: #ef4444;
-  border: 1.5px solid #fff;
-  animation: pulseDot 1.3s infinite;
+  border: 2px solid #fff;
+  animation: pulseDot 1.2s infinite;
 }
 
 @keyframes pulseDot {
   0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.25); }
+  50% { transform: scale(1.28); }
 }
 
-/* Stage / Boss Banner Floating Under Top Row */
+/* Stage / Boss / Push-Boss Controls Floating Under Top Row */
 .hud-stage-wrap {
   position: absolute;
-  top: 40px;
+  top: 44px;
   left: 50%;
   transform: translateX(-50%);
-  width: min(88%, 320px);
+  width: min(92%, 340px);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   pointer-events: none;
   z-index: 4;
+}
+
+.stage-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  pointer-events: auto;
 }
 
 .stage-pill {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 3px 12px;
-  background: rgba(18, 25, 34, 0.84);
-  border: 1.5px solid rgba(245, 158, 11, 0.65);
+  padding: 4px 13px;
+  background: rgba(12, 18, 28, 0.88);
+  border: 1.5px solid rgba(251, 191, 36, 0.78);
   border-radius: 99px;
   color: #fef3c7;
-  font-size: 11.5px;
-  font-weight: 800;
-  letter-spacing: 0.5px;
+  font-size: 12.5px;
+  font-weight: 900;
+  letter-spacing: 0.4px;
   text-transform: uppercase;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
 }
 
 .stage-pill.boss {
-  background: rgba(127, 29, 29, 0.92);
-  border-color: #fbbf24;
+  background: rgba(153, 27, 27, 0.94);
+  border-color: #fde047;
   color: #fef08a;
 }
 
-/* Blender-Baked Recessed Gauge Bezel (9-Slice!) */
+.stage-pill.elite {
+  background: rgba(146, 64, 14, 0.94);
+  border-color: #fcd34d;
+  color: #fef3c7;
+}
+
+.fight-boss-chip {
+  border: 1.5px solid #fde047;
+  background: linear-gradient(180deg, #dc2626, #991b1b);
+  color: #ffffff;
+  font-weight: 900;
+  font-size: 11.5px;
+  padding: 4px 10px;
+  border-radius: 99px;
+  cursor: pointer;
+  animation: nitroPulse 0.9s infinite alternate;
+}
+
+/* Blender-Baked Recessed Gauge Bezel */
 .baked-bar {
   position: relative;
   width: 100%;
-  height: 18px;
-  background: rgba(15, 23, 42, 0.84);
-  border-radius: 4px;
+  height: 22px;
+  background: rgba(12, 18, 28, 0.88);
+  border-radius: 5px;
   overflow: hidden;
 }
 
@@ -256,8 +301,8 @@ html.has-native-banner .game-shell {
   top: 2px;
   bottom: 2px;
   left: 3px;
-  border-radius: 2px;
-  transition: width 0.14s linear;
+  border-radius: 3px;
+  transition: width 0.14s ease-out;
 }
 
 .baked-bar-fill.armor {
@@ -265,8 +310,8 @@ html.has-native-banner .game-shell {
 }
 
 .baked-bar-fill.shield {
-  background: linear-gradient(90deg, rgba(6, 182, 212, 0.85), rgba(103, 232, 249, 0.95));
-  height: 5px;
+  background: linear-gradient(90deg, rgba(6, 182, 212, 0.92), rgba(103, 232, 249, 0.98));
+  height: 6px;
   top: 2px;
   bottom: auto;
 }
@@ -294,47 +339,47 @@ html.has-native-banner .game-shell {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 10px;
+  font-size: 11.5px;
   font-weight: 900;
   color: #ffffff;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
 }
 
 .buff-strip {
   position: absolute;
-  top: 76px;
+  top: 86px;
   left: 8px;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
   pointer-events: none;
   z-index: 4;
 }
 
 .buff-chip {
-  padding: 2px 7px;
-  border-radius: 4px;
-  font-size: 10px;
-  font-weight: 800;
-  color: #fff;
-  background: rgba(8, 145, 178, 0.9);
-  border: 1px solid #a5f3fc;
+  padding: 3px 9px;
+  border-radius: 5px;
+  font-size: 11.5px;
+  font-weight: 900;
+  color: #ffffff;
+  background: rgba(3, 105, 161, 0.92);
+  border: 1.5px solid #7dd3fc;
 }
 
 .buff-chip.frenzy {
-  background: rgba(217, 119, 6, 0.92);
+  background: rgba(194, 65, 12, 0.94);
   border-color: #fde68a;
 }
 
-/* Bottom Battlefield Combat Bar (Armor Gauge + Nitro Overdrive + 3 Ultimates) */
+/* Bottom Battlefield Combat Bar */
 .hud-combat-bar {
   position: absolute;
-  left: 6px;
-  right: 6px;
-  bottom: 6px;
+  left: 7px;
+  right: 7px;
+  bottom: 7px;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
   z-index: 6;
 }
 
@@ -346,13 +391,13 @@ html.has-native-banner .game-shell {
 
 .dps-badge {
   flex: 0 0 auto;
-  padding: 2px 7px;
-  border-radius: 5px;
-  background: rgba(15, 23, 42, 0.86);
-  border: 1px solid rgba(251, 191, 36, 0.55);
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: rgba(12, 18, 28, 0.90);
+  border: 1.5px solid rgba(251, 191, 36, 0.72);
   color: #fde68a;
-  font-size: 10.5px;
-  font-weight: 800;
+  font-size: 12px;
+  font-weight: 900;
   white-space: nowrap;
 }
 
@@ -362,7 +407,7 @@ html.has-native-banner .game-shell {
   gap: 5px;
 }
 
-/* Blender-Baked Beveled Buttons */
+/* Blender-Baked Beveled Buttons (Crisp States in Light & Dark) */
 .baked-btn {
   position: relative;
   border: none;
@@ -374,14 +419,14 @@ html.has-native-banner .game-shell {
   justify-content: center;
   gap: 5px;
   font-family: inherit;
-  font-weight: 800;
+  font-weight: 900;
   color: #ffffff;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75);
   border-style: solid;
-  border-width: 10px 14px;
-  border-image-slice: 24 36 fill;
+  border-width: 9px 12px;
+  border-image-slice: 24 34 fill;
   border-image-repeat: stretch;
-  transition: transform 0.06s ease, filter 0.1s ease;
+  transition: transform 0.08s cubic-bezier(0.34, 1.56, 0.64, 1), filter 0.12s ease;
 }
 
 .baked-btn.primary {
@@ -390,14 +435,7 @@ html.has-native-banner .game-shell {
 
 .baked-btn.primary:active:not(:disabled) {
   border-image-source: url('/assets/gui/btn_primary_pressed.png');
-  transform: translateY(1px);
-}
-
-.baked-btn.primary:disabled {
-  border-image-source: url('/assets/gui/btn_primary_disabled.png');
-  color: #1f2b38;
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.55);
-  cursor: not-allowed;
+  transform: scale(0.96) translateY(1px);
 }
 
 .baked-btn.secondary {
@@ -406,14 +444,7 @@ html.has-native-banner .game-shell {
 
 .baked-btn.secondary:active:not(:disabled) {
   border-image-source: url('/assets/gui/btn_secondary_pressed.png');
-  transform: translateY(1px);
-}
-
-.baked-btn.secondary:disabled {
-  border-image-source: url('/assets/gui/btn_primary_disabled.png');
-  color: #1f2b38;
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.55);
-  cursor: not-allowed;
+  transform: scale(0.96) translateY(1px);
 }
 
 .baked-btn.nitro {
@@ -422,64 +453,67 @@ html.has-native-banner .game-shell {
 
 .baked-btn.nitro:active:not(:disabled) {
   border-image-source: url('/assets/gui/btn_nitro_pressed.png');
-  transform: translateY(1px);
+  transform: scale(0.96) translateY(1px);
 }
 
-.baked-btn.nitro:disabled {
-  border-image-source: url('/assets/gui/btn_primary_disabled.png');
-  color: #1f2b38;
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.55);
+.baked-btn:disabled {
+  border-image-source: var(--gui-btn-disabled) !important;
+  color: var(--btn-disabled-ink) !important;
+  text-shadow: var(--btn-disabled-shadow) !important;
   cursor: not-allowed;
 }
 
 .btn-nitro-main {
   flex: 1.45;
-  min-height: 38px;
-  font-size: 11.5px;
-  letter-spacing: 0.4px;
+  min-height: 42px;
+  font-size: 12px;
+  letter-spacing: 0.3px;
 }
 
 .btn-nitro-main.ready {
-  animation: nitroPulse 0.9s infinite alternate;
+  animation: nitroPulse 0.8s infinite alternate;
 }
 
 @keyframes nitroPulse {
-  from { filter: drop-shadow(0 0 2px rgba(249, 115, 22, 0.6)); }
-  to { filter: drop-shadow(0 0 8px rgba(251, 191, 36, 0.95)); }
+  from { filter: drop-shadow(0 0 2px rgba(249, 115, 22, 0.65)); transform: scale(1); }
+  to { filter: drop-shadow(0 0 9px rgba(251, 191, 36, 0.98)); transform: scale(1.02); }
 }
 
 .btn-ult {
   flex: 1;
-  min-height: 38px;
-  font-size: 10px;
-  flex-direction: row;
+  min-height: 42px;
+  font-size: 11.5px;
   padding: 0 2px;
   border-width: 7px 9px;
 }
 
+.btn-ult.urgent {
+  animation: nitroPulse 0.45s infinite alternate;
+}
+
 .btn-ult img,
 .btn-nitro-main img {
-  width: 20px;
-  height: 20px;
+  width: 21px;
+  height: 21px;
   object-fit: contain;
   flex-shrink: 0;
 }
 
-/* ================= BOTTOM 44% BLENDER-BAKED TACTICAL DOCK ================= */
+/* ================= BOTTOM 45% BLENDER-BAKED TACTICAL DOCK ================= */
 .tactical-dock {
-  flex: 1 1 44%;
+  flex: 1 1 45%;
   min-height: 0;
   display: flex;
   flex-direction: column;
   background: var(--bg-dock);
-  padding: 4px 6px 6px;
-  gap: 4px;
+  padding: 5px 6px 6px;
+  gap: 5px;
 }
 
 .dock-tabs {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 4px;
+  gap: 5px;
   flex: 0 0 auto;
 }
 
@@ -489,47 +523,36 @@ html.has-native-banner .game-shell {
   background: transparent;
   cursor: pointer;
   font-family: inherit;
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.3px;
-  color: #24303e;
+  font-size: 12.5px;
+  font-weight: 900;
+  letter-spacing: 0.2px;
+  color: var(--tab-ink-inactive);
   padding: 0;
-  height: 34px;
+  height: 38px;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 4px;
   border-style: solid;
   border-width: 8px 10px;
-  border-image-source: url('/assets/gui/tab_inactive.png');
+  border-image-source: var(--gui-tab-inactive);
   border-image-slice: 20 24 fill;
   border-image-repeat: stretch;
-  transition: transform 0.08s ease;
+  transition: transform 0.1s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 .dock-tab.active {
-  border-image-source: url('/assets/gui/tab_active.png');
-  color: #141c24;
-  transform: translateY(-1px);
-}
-
-[data-theme='dark'] .dock-tab {
-  filter: brightness(0.68) contrast(1.18);
-  color: #0b1118;
-}
-
-[data-theme='dark'] .dock-tab.active {
-  filter: brightness(0.92) saturate(1.15);
-  color: #0f172a;
+  border-image-source: var(--gui-tab-active);
+  color: var(--tab-ink-active);
+  transform: translateY(-2px);
 }
 
 .dock-tab img {
-  width: 15px;
-  height: 15px;
+  width: 17px;
+  height: 17px;
   object-fit: contain;
 }
 
-/* Blender-Baked 9-Slice Main Dock Panel */
 .dock-panel {
   flex: 1 1 auto;
   min-height: 0;
@@ -548,39 +571,43 @@ html.has-native-banner .game-shell {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  padding: 0 2px 5px;
-  border-bottom: 1px solid var(--border-subtle);
+  padding: 0 2px 6px;
+  border-bottom: 1.5px solid var(--border-subtle);
   flex: 0 0 auto;
 }
 
 .dock-title {
-  font-size: 12px;
+  font-size: 13.5px;
   font-weight: 900;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.4px;
   text-transform: uppercase;
   color: var(--ink-primary);
 }
 
 .buy-mult-group {
   display: flex;
-  gap: 3px;
+  gap: 4px;
 }
 
 .mult-chip {
   border: 1.5px solid var(--border-subtle);
   background: var(--bg-inset);
-  color: var(--ink-secondary);
-  font-weight: 800;
-  font-size: 10.5px;
-  padding: 2px 7px;
-  border-radius: 5px;
+  color: var(--ink-primary);
+  font-weight: 900;
+  font-size: 12px;
+  padding: 3px 9px;
+  border-radius: 6px;
   cursor: pointer;
 }
 
 .mult-chip.active {
   background: var(--accent-amber);
-  color: #fff;
+  color: #111827;
   border-color: var(--accent-amber);
+}
+
+[data-theme='light'] .mult-chip.active {
+  color: #ffffff;
 }
 
 .dock-scroll {
@@ -588,14 +615,14 @@ html.has-native-banner .game-shell {
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 5px 2px 2px;
+  padding: 6px 2px 4px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 7px;
   scrollbar-width: thin;
 }
 
-/* Blender-Baked 9-Slice Tactical Cards */
+/* Blender-Baked 9-Slice Tactical Cards (Clean, Spacious, Zero Wall of Text) */
 .tac-card {
   border-style: solid;
   border-width: 10px;
@@ -604,23 +631,29 @@ html.has-native-banner .game-shell {
   border-image-repeat: stretch;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
   box-shadow: var(--shadow-card);
+  animation: cardIn 0.18s ease-out;
+}
+
+@keyframes cardIn {
+  from { opacity: 0.7; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 .card-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
 }
 
 .unit-thumb {
-  width: 58px;
-  height: 44px;
-  flex: 0 0 58px;
+  width: 62px;
+  height: 48px;
+  flex: 0 0 62px;
   background: var(--bg-inset);
   border: 1.5px solid var(--border-subtle);
-  border-radius: 6px;
+  border-radius: 7px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -638,12 +671,12 @@ html.has-native-banner .game-shell {
   position: absolute;
   top: 2px;
   left: 2px;
-  background: #1e293b;
+  background: #0f172a;
   color: #fbbf24;
-  font-size: 8.5px;
+  font-size: 10px;
   font-weight: 900;
-  padding: 1px 4px;
-  border-radius: 3px;
+  padding: 1px 5px;
+  border-radius: 4px;
 }
 
 .card-info {
@@ -652,119 +685,124 @@ html.has-native-banner .game-shell {
 }
 
 .card-name {
-  font-size: 13px;
+  font-size: 14.5px;
   font-weight: 900;
   color: var(--ink-primary);
   display: flex;
   align-items: center;
-  gap: 5px;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .lv-pill {
-  font-size: 10px;
-  font-weight: 800;
-  padding: 1px 6px;
+  font-size: 11.5px;
+  font-weight: 900;
+  padding: 1px 7px;
   border-radius: 99px;
   background: var(--bg-inset);
   color: var(--accent-amber);
-  border: 1px solid var(--border-subtle);
+  border: 1.5px solid var(--border-subtle);
 }
 
 .card-sub {
-  font-size: 11px;
+  font-size: 12.5px;
+  font-weight: 600;
   color: var(--ink-secondary);
-  margin-top: 1px;
+  margin-top: 2px;
 }
 
 .card-cta {
   flex: 0 0 auto;
-  min-width: 92px;
-  min-height: 36px;
-  font-size: 11px;
+  min-width: 98px;
+  min-height: 40px;
+  font-size: 12px;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   border-width: 8px 10px;
-  line-height: 1.1;
+  line-height: 1.15;
 }
 
 .card-cta .cost-line {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  font-size: 10.5px;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 900;
 }
 
 .card-cta .cost-line img {
-  width: 13px;
-  height: 13px;
+  width: 15px;
+  height: 15px;
 }
 
-/* Explosive Milestone Progress Bar inside Upgrade Cards */
+/* Milestone Progress Bar */
 .milestone-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
 }
 
 .milestone-track {
   flex: 1;
-  height: 7px;
+  height: 8px;
   background: var(--bg-inset);
   border-radius: 99px;
   overflow: hidden;
-  border: 1px solid var(--border-subtle);
+  border: 1.5px solid var(--border-subtle);
 }
 
 .milestone-fill {
   height: 100%;
   background: linear-gradient(90deg, #f59e0b, #ea580c);
   border-radius: 99px;
+  transition: width 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 .milestone-lbl {
-  font-size: 9.5px;
-  font-weight: 800;
+  font-size: 11.5px;
+  font-weight: 900;
   color: var(--accent-amber);
   white-space: nowrap;
 }
 
 .justified-copy {
   text-align: justify;
-  font-size: 11.5px;
+  font-size: 13px;
+  font-weight: 500;
   color: var(--ink-secondary);
-  line-height: 1.42;
+  line-height: 1.45;
   margin: 0;
 }
 
 .section-subhead {
-  font-size: 11px;
+  font-size: 12.5px;
   font-weight: 900;
   text-transform: uppercase;
-  letter-spacing: 0.6px;
+  letter-spacing: 0.5px;
   color: var(--ink-muted);
-  margin: 4px 2px 1px;
+  margin: 5px 2px 2px;
 }
 
 .synergy-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 3px 7px;
-  border-radius: 5px;
-  background: rgba(8, 145, 178, 0.14);
-  border: 1px solid rgba(8, 145, 178, 0.35);
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 6px;
+  background: rgba(14, 165, 233, 0.16);
+  border: 1.5px solid rgba(14, 165, 233, 0.42);
   color: var(--accent-cyan);
-  font-size: 10.5px;
-  font-weight: 800;
+  font-size: 12px;
+  font-weight: 900;
 }
 
 .grid-2 {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 6px;
+  gap: 7px;
 }
 
-/* ================= DUAL SPLASH SCREEN (SEQUENTIAL) ================= */
+/* ================= DUAL SPLASH SCREEN ================= */
 .splash-overlay {
   position: fixed;
   inset: 0;
@@ -798,28 +836,28 @@ html.has-native-banner .game-shell {
 }
 
 @keyframes splashZoom {
-  from { transform: scale(1.04); }
+  from { transform: scale(1.06); }
   to { transform: scale(1); }
 }
 
 .splash-footer {
   position: relative;
   z-index: 2;
-  padding: 20px 24px calc(24px + env(safe-area-inset-bottom, 0px));
-  background: linear-gradient(180deg, transparent, rgba(10, 14, 20, 0.92) 55%);
+  padding: 22px 24px calc(26px + env(safe-area-inset-bottom, 0px));
+  background: linear-gradient(180deg, transparent, rgba(10, 14, 20, 0.94) 55%);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
 }
 
 .splash-bar-wrap {
-  width: 82%;
-  height: 10px;
-  background: rgba(255, 255, 255, 0.18);
+  width: 84%;
+  height: 11px;
+  background: rgba(255, 255, 255, 0.2);
   border-radius: 99px;
   overflow: hidden;
-  border: 1px solid rgba(251, 191, 36, 0.65);
+  border: 1.5px solid rgba(251, 191, 36, 0.72);
 }
 
 .splash-bar-fill {
@@ -830,9 +868,9 @@ html.has-native-banner .game-shell {
 
 .splash-hint {
   color: #fef3c7;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.7px;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.6px;
   text-transform: uppercase;
 }
 
@@ -847,24 +885,240 @@ html.has-native-banner .game-shell {
 .splash-skip {
   position: absolute;
   top: calc(14px + env(safe-area-inset-top, 0px));
-  right: 16px;
-  z-index: 10;
-  background: rgba(15, 23, 42, 0.72);
-  color: #f8fafc;
-  border: 1px solid rgba(255, 255, 255, 0.25);
+  right: 14px;
+  z-index: 20;
+  background: rgba(12, 18, 28, 0.84);
+  color: #ffffff;
+  border: 1.5px solid rgba(251, 191, 36, 0.65);
   border-radius: 99px;
-  padding: 4px 12px;
-  font-size: 11px;
-  font-weight: 700;
+  padding: 6px 15px;
+  font-size: 12.5px;
+  font-weight: 900;
+  cursor: pointer;
 }
 
-/* ================= MODALS (ONBOARDING, SETTINGS, DAILY, OFFLINE, AD) ================= */
+/* ================= CINEMATIC INTRO WITH ENGLISH VO ================= */
+.cine-stage {
+  position: relative;
+  width: 100%;
+  max-width: 480px;
+  height: 100%;
+  background: #07090f;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.cine-letterbox {
+  position: relative;
+  z-index: 12;
+  background: #05070c;
+  padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1.5px solid rgba(251, 191, 36, 0.35);
+}
+
+.cine-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #fbbf24;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+
+.cine-wave {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2.5px;
+  height: 14px;
+}
+
+.cine-wave span {
+  width: 3px;
+  background: #38bdf8;
+  border-radius: 2px;
+  animation: waveBar 0.7s infinite ease-in-out alternate;
+}
+
+.cine-wave span:nth-child(2) { animation-delay: 0.15s; }
+.cine-wave span:nth-child(3) { animation-delay: 0.3s; }
+.cine-wave span:nth-child(4) { animation-delay: 0.45s; }
+
+@keyframes waveBar {
+  from { height: 4px; }
+  to { height: 14px; }
+}
+
+.cine-viewport {
+  position: relative;
+  flex: 1 1 auto;
+  overflow: hidden;
+  background: #1b2838;
+}
+
+.cine-bg-pan {
+  position: absolute;
+  inset: -6%;
+  width: 112%;
+  height: 112%;
+  object-fit: cover;
+  animation: kenBurns 7s ease-out forwards;
+}
+
+@keyframes kenBurns {
+  from { transform: scale(1.12) translateX(3%); }
+  to { transform: scale(1.0) translateX(-3%); }
+}
+
+.cine-layer-mesa {
+  position: absolute;
+  bottom: 22%;
+  left: -10%;
+  width: 125%;
+  height: 55%;
+  object-fit: cover;
+  animation: mesaPan 7s linear forwards;
+}
+
+@keyframes mesaPan {
+  from { transform: translateX(0); }
+  to { transform: translateX(-10%); }
+}
+
+.cine-layer-road {
+  position: absolute;
+  bottom: 0;
+  left: -10%;
+  width: 130%;
+  height: 36%;
+  object-fit: cover;
+  animation: roadPan 5s linear infinite;
+}
+
+@keyframes roadPan {
+  from { transform: translateX(0); }
+  to { transform: translateX(-14%); }
+}
+
+.cine-actor {
+  position: absolute;
+  object-fit: contain;
+  filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.55));
+}
+
+.cine-rig-enter {
+  bottom: 13%;
+  left: 16%;
+  width: 56%;
+  animation: rigRollIn 1.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes rigRollIn {
+  from { transform: translateX(-130%) scale(0.95); }
+  to { transform: translateX(0) scale(1); }
+}
+
+.cine-boss-loom {
+  bottom: 13%;
+  right: 4%;
+  width: 58%;
+  animation: bossLoom 1.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes bossLoom {
+  from { transform: translateX(120%) scale(0.9); }
+  to { transform: translateX(0) scale(1); }
+}
+
+.cine-convoy-line {
+  position: absolute;
+  bottom: 14%;
+  left: 4%;
+  right: 4%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 4px;
+  animation: convoyDrop 0.9s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+}
+
+@keyframes convoyDrop {
+  from { opacity: 0; transform: translateY(-28px) scale(0.92); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.cine-convoy-line img {
+  height: 62px;
+  object-fit: contain;
+  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.55));
+}
+
+.cine-footer {
+  position: relative;
+  z-index: 12;
+  background: linear-gradient(180deg, rgba(5, 7, 12, 0.92), #05070c);
+  padding: 16px 18px calc(18px + env(safe-area-inset-bottom, 0px));
+  border-top: 1.5px solid rgba(251, 191, 36, 0.4);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cine-scene-tag {
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 1px;
+  color: #fbbf24;
+  text-transform: uppercase;
+}
+
+.cine-subtitle {
+  font-size: 17px;
+  font-weight: 800;
+  color: #ffffff;
+  line-height: 1.38;
+  min-height: 48px;
+  animation: subFade 0.35s ease;
+}
+
+@keyframes subFade {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.cine-progress-dots {
+  display: flex;
+  gap: 6px;
+}
+
+.cine-progress-dots span {
+  flex: 1;
+  height: 4px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.cine-progress-dots span.done {
+  background: #fbbf24;
+}
+
+.cine-progress-dots span.active {
+  background: #38bdf8;
+}
+
+/* ================= MODALS ================= */
 .modal-backdrop {
   position: fixed;
   inset: 0;
   z-index: 500;
-  background: rgba(10, 15, 22, 0.72);
-  backdrop-filter: blur(3px);
+  background: rgba(8, 12, 20, 0.78);
+  backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -873,8 +1127,8 @@ html.has-native-banner .game-shell {
 
 .modal-box {
   width: 100%;
-  max-width: 400px;
-  max-height: 86vh;
+  max-width: 416px;
+  max-height: 88vh;
   display: flex;
   flex-direction: column;
   border-style: solid;
@@ -884,31 +1138,39 @@ html.has-native-banner .game-shell {
   border-image-repeat: stretch;
   color: var(--ink-primary);
   overflow: hidden;
+  animation: modalSpring 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes modalSpring {
+  from { opacity: 0; transform: scale(0.9) translateY(10px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
 }
 
 .modal-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding-bottom: 8px;
-  margin-bottom: 8px;
+  padding-bottom: 9px;
+  margin-bottom: 9px;
   border-bottom: 1.5px solid var(--border-subtle);
 }
 
 .modal-title {
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 900;
-  letter-spacing: 0.4px;
+  letter-spacing: 0.3px;
   text-transform: uppercase;
+  color: var(--ink-primary);
 }
 
 .modal-close {
   border: 1.5px solid var(--border-subtle);
   background: var(--bg-inset);
   color: var(--ink-primary);
-  width: 28px;
-  height: 28px;
-  border-radius: 6px;
+  width: 32px;
+  height: 32px;
+  border-radius: 7px;
+  font-size: 15px;
   font-weight: 900;
   cursor: pointer;
 }
@@ -926,10 +1188,12 @@ html.has-native-banner .game-shell {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 6px 8px;
+  padding: 8px 10px;
   background: var(--bg-inset);
-  border-radius: 6px;
-  border: 1px solid var(--border-subtle);
+  border-radius: 7px;
+  border: 1.5px solid var(--border-subtle);
+  color: var(--ink-primary);
+  font-size: 13.5px;
 }
 
 .daily-grid {
@@ -939,7 +1203,7 @@ html.has-native-banner .game-shell {
 }
 
 .daily-cell {
-  padding: 7px 5px;
+  padding: 8px 5px;
   border-radius: 7px;
   background: var(--bg-inset);
   border: 1.5px solid var(--border-subtle);
@@ -948,6 +1212,7 @@ html.has-native-banner .game-shell {
   flex-direction: column;
   align-items: center;
   gap: 3px;
+  color: var(--ink-primary);
 }
 
 .daily-cell.day7 {
@@ -956,7 +1221,7 @@ html.has-native-banner .game-shell {
 
 .daily-cell.current {
   border-color: var(--accent-amber);
-  background: rgba(245, 158, 11, 0.16);
+  background: rgba(245, 158, 11, 0.20);
 }
 
 .daily-cell.claimed {
@@ -966,10 +1231,10 @@ html.has-native-banner .game-shell {
 /* Toast Notifications */
 .toast-stack {
   position: absolute;
-  top: 72px;
+  top: 84px;
   left: 50%;
   transform: translateX(-50%);
-  width: min(92%, 340px);
+  width: min(92%, 350px);
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -978,16 +1243,16 @@ html.has-native-banner .game-shell {
 }
 
 .toast-item {
-  padding: 7px 12px;
-  border-radius: 7px;
-  background: rgba(15, 23, 42, 0.94);
-  border: 1.5px solid #38bdf8;
-  color: #f8fafc;
-  font-size: 11.5px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: rgba(12, 18, 28, 0.95);
+  border: 2px solid #38bdf8;
+  color: #ffffff;
+  font-size: 13px;
   font-weight: 800;
   text-align: center;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
-  animation: toastIn 0.2s ease;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.42);
+  animation: toastIn 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 .toast-item.gold {
@@ -1001,27 +1266,26 @@ html.has-native-banner .game-shell {
 }
 
 @keyframes toastIn {
-  from { opacity: 0; transform: translateY(-8px); }
-  to { opacity: 1; transform: translateY(0); }
+  from { opacity: 0; transform: translateY(-10px) scale(0.95); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
-/* Onboarding Step Visual Card */
 .onboard-art {
   width: 100%;
-  height: 120px;
+  height: 124px;
   background: linear-gradient(180deg, #3ba3e8, #fbd39a);
   border-radius: 8px;
   border: 2px solid var(--border-subtle);
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 10px;
   padding: 8px;
   overflow: hidden;
 }
 
 .onboard-art img {
-  max-height: 92px;
+  max-height: 96px;
   max-width: 44%;
   object-fit: contain;
 }
@@ -1029,19 +1293,19 @@ html.has-native-banner .game-shell {
 .onboard-dots {
   display: flex;
   justify-content: center;
-  gap: 6px;
+  gap: 7px;
 }
 
 .onboard-dot {
-  width: 8px;
-  height: 8px;
+  width: 9px;
+  height: 9px;
   border-radius: 50%;
   background: var(--border-subtle);
 }
 
 .onboard-dot.active {
   background: var(--accent-amber);
-  width: 22px;
+  width: 24px;
   border-radius: 99px;
 }
 
@@ -1049,11 +1313,11 @@ html.has-native-banner .game-shell {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 10px;
+  padding: 10px 12px;
   background: #07060c;
-  color: #f8fafc;
+  color: #ffffff;
   border-radius: 8px;
-  border: 1.5px solid #d97706;
+  border: 1.5px solid #f59e0b;
 }
 
 .f7-about-card img {

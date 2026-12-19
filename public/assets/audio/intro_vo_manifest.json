@@ -1,0 +1,30 @@
+[
+  {
+    "id": 0,
+    "file": "./assets/audio/vo_scene_1.mp3",
+    "title": "SECTOR ZERO \u2014 SUNLIT CANYON",
+    "subtitle": "The desert highways have fallen to rogue war machines.",
+    "durationMs": 4769
+  },
+  {
+    "id": 1,
+    "file": "./assets/audio/vo_scene_2.mp3",
+    "title": "THE IRON FLAGSHIP",
+    "subtitle": "One armored battle train stands between the frontier and collapse.",
+    "durationMs": 5527
+  },
+  {
+    "id": 2,
+    "file": "./assets/audio/vo_scene_3.mp3",
+    "title": "COUPLE. OVERDRIVE. DOMINATE.",
+    "subtitle": "Couple your war cars. Ignite Nitro Overdrive. Shatter the Colossal Bosses.",
+    "durationMs": 8482
+  },
+  {
+    "id": 3,
+    "file": "./assets/audio/vo_scene_4.mp3",
+    "title": "IRON CONVOY: IDLE BATTLE",
+    "subtitle": "Commander \u2014 engines hot. Roll out!",
+    "durationMs": 5902
+  }
+]

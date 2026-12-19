@@ -156,11 +156,13 @@ export interface SettingsState {
 export interface SaveState {
   version: number;
   lastSavedAt: number;
+  cinematicWatched: boolean;
   onboardingDone: boolean;
 
   // Core Progression
   stage: number;
   highestStage: number;
+  farmingPreviousStage: boolean;
   scrap: number;
   techCores: number;
   blueprints: number;

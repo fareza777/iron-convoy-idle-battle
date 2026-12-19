@@ -71,7 +71,7 @@ const ALL_SPRITES: SpriteKey[] = [
 
 export class SpriteBank {
   private images = new Map<SpriteKey, HTMLImageElement>();
-  private whiteFlashCache = new Map<SpriteKey, HTMLCanvasElement>();
+  private amberFlashCache = new Map<SpriteKey, HTMLCanvasElement>();
   private loaded = false;
 
   public async preload(onProgress?: (ratio: number) => void): Promise<void> {
@@ -110,10 +110,11 @@ export class SpriteBank {
   }
 
   /**
-   * Returns a cached pure-white silhouette canvas for punchy hit-flash combat juice!
+   * Warm golden-amber impact glow mask (rendered additively at low alpha) so hits pop
+   * with fiery energy without EVER washing enemies out to flat gray!
    */
-  public getWhiteFlash(key: SpriteKey): HTMLCanvasElement | undefined {
-    const existing = this.whiteFlashCache.get(key);
+  public getAmberFlash(key: SpriteKey): HTMLCanvasElement | undefined {
+    const existing = this.amberFlashCache.get(key);
     if (existing) return existing;
     const img = this.images.get(key);
     if (!img || img.naturalWidth === 0) return undefined;
@@ -124,9 +125,9 @@ export class SpriteBank {
     if (!ctx) return undefined;
     ctx.drawImage(img, 0, 0);
     ctx.globalCompositeOperation = 'source-in';
-    ctx.fillStyle = '#FFFFFF';
+    ctx.fillStyle = '#FF9F2E';
     ctx.fillRect(0, 0, c.width, c.height);
-    this.whiteFlashCache.set(key, c);
+    this.amberFlashCache.set(key, c);
     return c;
   }
 }

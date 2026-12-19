@@ -1,8 +1,8 @@
 /**
- * Procedural Non-Musical Tactile Audio Engine
+ * Enhanced Procedural Non-Musical Tactile Audio Engine
  * Strictly compliant with Prinsip Salaf: ZERO musical instruments, melodies, or harmonic BGM.
- * Uses filtered noise & mechanical transients for diesel engine hum, road wind, gunfire,
- * missiles, metallic coin clinks, explosions, and crisp switch clicks.
+ * Layered physical mechanical transients, filtered noise bursts, diesel engine rumble,
+ * canyon wind, pneumatic locks, hydraulic coupling, and seismic explosions.
  */
 export class TactileAudioEngine {
   private ctx: AudioContext | null = null;
@@ -13,13 +13,15 @@ export class TactileAudioEngine {
   private engineStarted = false;
 
   private muted = false;
-  private sfxVol = 0.75;
+  private sfxVol = 0.8;
   private ambientVol = 0.45;
   private lastShotTime: Record<string, number> = {};
 
   public unlock(): void {
     if (!this.ctx) {
-      const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AC =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AC) return;
       this.ctx = new AC();
       this.sfxGain = this.ctx.createGain();
@@ -28,7 +30,7 @@ export class TactileAudioEngine {
       this.ambientGain = this.ctx.createGain();
       this.ambientGain.connect(this.ctx.destination);
 
-      this.noiseBuffer = this.createNoiseBuffer(this.ctx, 2.0);
+      this.noiseBuffer = this.createNoiseBuffer(this.ctx, 2.4);
       this.applyVolumes();
     }
     if (this.ctx.state === 'suspended') {
@@ -48,8 +50,13 @@ export class TactileAudioEngine {
 
   public setNitroIntensity(active: boolean): void {
     if (!this.ctx || !this.engineFilter) return;
-    const targetFreq = active ? 240 : 125;
-    this.engineFilter.frequency.setTargetAtTime(targetFreq, this.ctx.currentTime, 0.18);
+    this.engineFilter.frequency.setTargetAtTime(active ? 265 : 130, this.ctx.currentTime, 0.16);
+  }
+
+  public setAmbientDuck(ducked: boolean): void {
+    if (!this.ctx || !this.ambientGain) return;
+    const base = this.muted ? 0 : this.ambientVol * 0.25;
+    this.ambientGain.gain.setTargetAtTime(ducked ? base * 0.35 : base, this.ctx.currentTime, 0.15);
   }
 
   private applyVolumes(): void {
@@ -59,7 +66,7 @@ export class TactileAudioEngine {
       this.sfxGain.gain.setTargetAtTime(this.muted ? 0 : this.sfxVol, now, 0.04);
     }
     if (this.ambientGain) {
-      this.ambientGain.gain.setTargetAtTime(this.muted ? 0 : this.ambientVol * 0.24, now, 0.06);
+      this.ambientGain.gain.setTargetAtTime(this.muted ? 0 : this.ambientVol * 0.25, now, 0.06);
     }
   }
 
@@ -70,9 +77,8 @@ export class TactileAudioEngine {
     let last = 0;
     for (let i = 0; i < length; i++) {
       const white = Math.random() * 2 - 1;
-      // Warm pink-brown blend for natural wind/diesel texture
-      last = (last + 0.08 * white) / 1.08;
-      data[i] = Math.max(-1, Math.min(1, last * 2.4 + white * 0.25));
+      last = (last + 0.075 * white) / 1.075;
+      data[i] = Math.max(-1, Math.min(1, last * 2.5 + white * 0.28));
     }
     return buffer;
   }
@@ -81,33 +87,33 @@ export class TactileAudioEngine {
     if (!this.ctx || !this.noiseBuffer || !this.ambientGain) return;
     this.engineStarted = true;
 
-    // 1. Low diesel tire/highway rumble (filtered noise, strictly non-musical)
+    // 1. Heavy armored diesel rumble (filtered noise, strictly non-musical)
     const rumble = this.ctx.createBufferSource();
     rumble.buffer = this.noiseBuffer;
     rumble.loop = true;
 
     const lp = this.ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.value = 125;
-    lp.Q.value = 1.4;
+    lp.frequency.value = 130;
+    lp.Q.value = 1.6;
     this.engineFilter = lp;
 
     rumble.connect(lp);
     lp.connect(this.ambientGain);
     rumble.start();
 
-    // 2. Subtle desert canyon wind bed (bandpass noise)
+    // 2. Canyon desert wind bed
     const wind = this.ctx.createBufferSource();
     wind.buffer = this.noiseBuffer;
     wind.loop = true;
 
     const bp = this.ctx.createBiquadFilter();
     bp.type = 'bandpass';
-    bp.frequency.value = 540;
-    bp.Q.value = 1.8;
+    bp.frequency.value = 580;
+    bp.Q.value = 1.9;
 
     const windGain = this.ctx.createGain();
-    windGain.gain.value = 0.28;
+    windGain.gain.value = 0.26;
 
     wind.connect(bp);
     bp.connect(windGain);
@@ -128,105 +134,128 @@ export class TactileAudioEngine {
     filterType: BiquadFilterType,
     startFreq: number,
     endFreq: number,
-    gainPeak: number
+    gainPeak: number,
+    q = 1.2,
+    delaySec = 0
   ): void {
     if (!this.ctx || !this.noiseBuffer || !this.sfxGain) return;
-    const t = this.ctx.currentTime;
+    const t = this.ctx.currentTime + delaySec;
     const src = this.ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
     src.loop = true;
 
     const filter = this.ctx.createBiquadFilter();
     filter.type = filterType;
-    filter.frequency.setValueAtTime(startFreq, t);
-    filter.frequency.exponentialRampToValueAtTime(Math.max(30, endFreq), t + duration);
+    filter.Q.value = q;
+    filter.frequency.setValueAtTime(Math.max(25, startFreq), t);
+    filter.frequency.exponentialRampToValueAtTime(Math.max(25, endFreq), t + duration);
 
     const g = this.ctx.createGain();
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(gainPeak, t + Math.min(0.012, duration * 0.2));
+    g.gain.linearRampToValueAtTime(gainPeak, t + Math.min(0.01, duration * 0.18));
     g.gain.exponentialRampToValueAtTime(0.0001, t + duration);
 
     src.connect(filter);
     filter.connect(g);
     g.connect(this.sfxGain);
-    src.start(t, Math.random() * 1.2);
-    src.stop(t + duration + 0.02);
+    src.start(t, Math.random() * 1.4);
+    src.stop(t + duration + 0.03);
   }
 
   public playClick(): void {
-    if (!this.canPlay('click', 35)) return;
-    // Crisp tactile mechanical switch snap
-    this.playFilteredNoise(0.045, 'bandpass', 2400, 950, 0.24);
+    if (!this.canPlay('click', 30)) return;
+    this.playFilteredNoise(0.04, 'bandpass', 2600, 1050, 0.24, 2.2);
   }
 
   public playUpgrade(): void {
-    if (!this.canPlay('upgrade', 50)) return;
-    // Pneumatic wrench clack + steel latch lock
-    this.playFilteredNoise(0.06, 'bandpass', 1800, 700, 0.28);
-    setTimeout(() => {
-      if (this.ctx && !this.muted) {
-        this.playFilteredNoise(0.08, 'highpass', 2200, 3200, 0.22);
-      }
-    }, 55);
+    if (!this.canPlay('upgrade', 45)) return;
+    // Pneumatic air-wrench zip + heavy steel latch clack
+    this.playFilteredNoise(0.065, 'bandpass', 1900, 750, 0.28, 2.0, 0);
+    this.playFilteredNoise(0.075, 'highpass', 2400, 3600, 0.24, 1.5, 0.055);
+  }
+
+  public playCarCoupled(): void {
+    if (!this.canPlay('couple', 120)) return;
+    // Heavy hydraulic drop slam + steel coupler lock + pneumatic hiss
+    this.playFilteredNoise(0.20, 'lowpass', 360, 65, 0.50, 1.4, 0);
+    this.playFilteredNoise(0.09, 'bandpass', 2200, 1100, 0.32, 3.0, 0.08);
+    this.playFilteredNoise(0.24, 'highpass', 3200, 1400, 0.18, 1.0, 0.14);
   }
 
   public playAutocannon(): void {
-    if (!this.canPlay('auto', 70)) return;
-    this.playFilteredNoise(0.09, 'lowpass', 950, 140, 0.25);
+    if (!this.canPlay('auto', 65)) return;
+    // Punchy low barrel thump + sharp mechanical bolt snap
+    this.playFilteredNoise(0.10, 'lowpass', 820, 115, 0.30, 1.3);
+    this.playFilteredNoise(0.045, 'highpass', 2200, 1200, 0.14, 1.0);
   }
 
   public playGatling(): void {
-    if (!this.canPlay('gatling', 55)) return;
-    this.playFilteredNoise(0.05, 'bandpass', 1500, 480, 0.16);
+    if (!this.canPlay('gatling', 48)) return;
+    this.playFilteredNoise(0.048, 'bandpass', 1650, 520, 0.18, 1.8);
+    this.playFilteredNoise(0.03, 'lowpass', 480, 160, 0.14, 1.0);
   }
 
   public playMissile(): void {
-    if (!this.canPlay('missile', 110)) return;
-    // Rocket ignition air-whoosh
-    this.playFilteredNoise(0.24, 'bandpass', 720, 2100, 0.22);
+    if (!this.canPlay('missile', 100)) return;
+    this.playFilteredNoise(0.08, 'highpass', 2600, 900, 0.20, 1.2, 0);
+    this.playFilteredNoise(0.26, 'bandpass', 650, 2400, 0.26, 1.8, 0.03);
   }
 
   public playRailgun(): void {
-    if (!this.canPlay('railgun', 140)) return;
-    // High-energy kinetic crack + static burst
-    this.playFilteredNoise(0.18, 'highpass', 3600, 420, 0.34);
-    this.playFilteredNoise(0.15, 'lowpass', 480, 70, 0.30);
+    if (!this.canPlay('railgun', 130)) return;
+    // Hypersonic crack + heavy sub-blast + metallic static ring
+    this.playFilteredNoise(0.19, 'highpass', 4200, 480, 0.38, 1.4, 0);
+    this.playFilteredNoise(0.22, 'lowpass', 520, 55, 0.42, 1.5, 0.01);
   }
 
   public playExplosion(heavy = false): void {
-    if (!this.canPlay(heavy ? 'heavy_exp' : 'exp', heavy ? 120 : 85)) return;
-    const dur = heavy ? 0.52 : 0.26;
-    const peak = heavy ? 0.55 : 0.32;
-    this.playFilteredNoise(dur, 'lowpass', heavy ? 420 : 620, 48, peak);
-    this.playFilteredNoise(dur * 0.55, 'bandpass', 1100, 260, peak * 0.5);
+    if (!this.canPlay(heavy ? 'heavy_exp' : 'exp', heavy ? 110 : 80)) return;
+    const dur = heavy ? 0.65 : 0.30;
+    const peak = heavy ? 0.62 : 0.36;
+    this.playFilteredNoise(dur, 'lowpass', heavy ? 380 : 580, 40, peak, 1.5, 0);
+    this.playFilteredNoise(dur * 0.55, 'bandpass', 1350, 240, peak * 0.55, 1.3, 0.02);
+    if (heavy) {
+      this.playFilteredNoise(0.35, 'highpass', 1800, 620, 0.22, 1.0, 0.09);
+    }
   }
 
   public playScrapClink(): void {
-    if (!this.canPlay('scrap', 75)) return;
-    // Short metallic washer/bolt transient (non-musical)
-    this.playFilteredNoise(0.04, 'bandpass', 3800, 2600, 0.14);
+    if (!this.canPlay('scrap', 70)) return;
+    this.playFilteredNoise(0.042, 'bandpass', 4100, 2800, 0.15, 3.2);
   }
 
   public playShieldHit(): void {
-    if (!this.canPlay('shield', 110)) return;
-    this.playFilteredNoise(0.11, 'bandpass', 1900, 900, 0.18);
+    if (!this.canPlay('shield', 95)) return;
+    this.playFilteredNoise(0.13, 'bandpass', 2200, 820, 0.22, 2.8);
+  }
+
+  public playArmorHit(): void {
+    if (!this.canPlay('armorhit', 100)) return;
+    this.playFilteredNoise(0.09, 'lowpass', 640, 140, 0.24, 1.6);
   }
 
   public playNitroIgnite(): void {
-    if (!this.canPlay('nitro', 300)) return;
-    // Afterburner turbine roar
-    this.playFilteredNoise(0.65, 'bandpass', 300, 1450, 0.42);
+    if (!this.canPlay('nitro', 250)) return;
+    this.playFilteredNoise(0.24, 'lowpass', 420, 95, 0.48, 1.4, 0);
+    this.playFilteredNoise(0.72, 'bandpass', 320, 1680, 0.44, 1.6, 0.04);
   }
 
   public playEmpBlast(): void {
-    if (!this.canPlay('emp', 300)) return;
-    this.playFilteredNoise(0.45, 'bandpass', 2800, 140, 0.44);
+    if (!this.canPlay('emp', 250)) return;
+    this.playFilteredNoise(0.48, 'bandpass', 3200, 120, 0.48, 2.4, 0);
+    this.playFilteredNoise(0.28, 'lowpass', 300, 48, 0.42, 1.2, 0.03);
   }
 
   public playBossWarning(): void {
-    if (!this.canPlay('warn', 400)) return;
-    // Low pneumatic klaxon hiss burst (non-musical)
-    this.playFilteredNoise(0.28, 'bandpass', 480, 320, 0.35);
+    if (!this.canPlay('warn', 350)) return;
+    this.playFilteredNoise(0.26, 'bandpass', 520, 310, 0.38, 3.2, 0);
+    this.playFilteredNoise(0.26, 'bandpass', 520, 310, 0.34, 3.2, 0.34);
+  }
+
+  public playBossTelegraph(): void {
+    if (!this.canPlay('telegraph', 400)) return;
+    // Escalating pneumatic turbine pressure charge (strictly non-musical)
+    this.playFilteredNoise(0.85, 'bandpass', 260, 1380, 0.34, 3.6, 0);
   }
 }
 

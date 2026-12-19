@@ -7,6 +7,8 @@ import {
   getStageBaseScrap,
   getStageEnemyCount,
   getVisualTier,
+  isBossStageNum,
+  isEliteStageNum,
   UNIT_MAP
 } from '../config/gameData';
 import { audio } from '../systems/audio';
@@ -17,6 +19,7 @@ import { computeConvoyStats, getUnitEffectiveDps, type ComputedStats } from './S
 interface EnemyEntity {
   active: boolean;
   type: EnemyTypeId;
+  isElite: boolean;
   x: number;
   y: number;
   baseY: number;
@@ -26,20 +29,26 @@ interface EnemyEntity {
   dps: number;
   fireCd: number;
   hitFlash: number;
+  hitFlashCd: number;
+  hitSquash: number; // elastic hit punch tween 0..1
   stunTimer: number;
   knockbackX: number;
   fromRear: boolean;
   animPhase: number;
+  wheelAngle: number;
   width: number;
   height: number;
   isBoss: boolean;
   isAir: boolean;
+  // Boss telegraphed heavy Siege Cannon attack!
+  siegeChargeCd: number;
+  siegeTelegraph: number; // >0 means boss is visibly charging heavy strike!
 }
 
 interface Projectile {
   active: boolean;
   fromEnemy: boolean;
-  kind: 'bullet' | 'gatling' | 'missile' | 'rail' | 'enemy_shell' | 'enemy_laser';
+  kind: 'bullet' | 'gatling' | 'missile' | 'rail' | 'enemy_shell' | 'enemy_laser' | 'boss_siege';
   x: number;
   y: number;
   vx: number;
@@ -54,7 +63,7 @@ interface Projectile {
 
 interface Particle {
   active: boolean;
-  kind: 'dust' | 'spark' | 'smoke' | 'debris' | 'explosion' | 'emp' | 'beam';
+  kind: 'dust' | 'spark' | 'smoke' | 'debris' | 'explosion' | 'shockring' | 'beam' | 'casing';
   x: number;
   y: number;
   vx: number;
@@ -109,22 +118,28 @@ interface ConvoyCarRenderSlot {
   recoil: number;
   muzzleTimer: number;
   fireTimer: number;
+  dropTween: number; // 0 = settled, >0 = fresh coupling drop bounce!
+  pitchSpring: number; // subtle suspension pitch on recoil / nitro
 }
 
 export interface BattleHudSnapshot {
   stage: number;
+  highestStage: number;
+  farmingPreviousStage: boolean;
   isBossStage: boolean;
+  isEliteStage: boolean;
   bossName: string;
   bossHp: number;
   bossMaxHp: number;
   bossTimerSec: number;
+  bossTelegraphing: boolean;
   waveKilled: number;
   waveTotal: number;
   armor: number;
   maxArmor: number;
   shield: number;
   maxShield: number;
-  nitroCharge: number; // 0..100
+  nitroCharge: number;
   nitroActive: boolean;
   nitroRemainSec: number;
   ultCooldowns: Record<UltimateId, number>;
@@ -148,8 +163,8 @@ export interface EngineCallbacks {
 }
 
 const MAX_ENEMIES = 16;
-const MAX_PROJECTILES = 160;
-const MAX_PARTICLES = 220;
+const MAX_PROJECTILES = 180;
+const MAX_PARTICLES = 280;
 const MAX_TEXTS = 64;
 const MAX_ORBS = 48;
 
@@ -166,20 +181,22 @@ export class ConvoyBattleEngine {
   private scrollSky = 0;
   private scrollMesas = 0;
   private scrollRoad = 0;
+  private wheelPhase = 0;
   private animTime = 0;
 
   // Convoy runtime status
   private stats: ComputedStats;
-  private armor = 240;
+  private armor = 260;
   private shield = 0;
   private shieldRegenDelay = 0;
+  private shieldHitPulse = 0;
   private invulnTimer = 0;
 
   // Nitro & Ultimates
   private nitroCharge = 35;
   private nitroTimer = 0;
   private ultCooldowns: Record<UltimateId, number> = { salvo: 0, emp: 0, repair: 0 };
-  private readonly ultMaxCooldowns: Record<UltimateId, number> = { salvo: 28, emp: 38, repair: 32 };
+  private readonly ultMaxCooldowns: Record<UltimateId, number> = { salvo: 26, emp: 34, repair: 30 };
 
   // Stage & Wave state
   private waveTotal = 5;
@@ -191,21 +208,22 @@ export class ConvoyBattleEngine {
   private activeBoss: EnemyEntity | null = null;
   private stageClearDelay = 0;
 
-  // Camera shake & FX
+  // Camera shake, zoom punch & FX
   private shakeMag = 0;
+  private camZoom = 1.0;
   private screenFlash = 0;
   private empWaveRadius = 0;
   private empWaveAlpha = 0;
 
   // Supply Air-Drop Drone
   private supplyDrone: SupplyDroneEntity = { active: false, x: 0, y: 0, vx: 0, bob: 0 };
-  private supplyCooldown = 26;
+  private supplyCooldown = 28;
 
   // Convoy render slots
   private carSlots: ConvoyCarRenderSlot[] = [];
   private repairDronePhase = 0;
 
-  // Pre-allocated object pools (60 FPS zero-GC)
+  // Object pools (60 FPS zero-GC)
   private enemies: EnemyEntity[] = [];
   private projectiles: Projectile[] = [];
   private particles: Particle[] = [];
@@ -239,6 +257,7 @@ export class ConvoyBattleEngine {
       this.enemies.push({
         active: false,
         type: 'buggy',
+        isElite: false,
         x: 0,
         y: 0,
         baseY: 0,
@@ -248,14 +267,19 @@ export class ConvoyBattleEngine {
         dps: 1,
         fireCd: 1,
         hitFlash: 0,
+        hitFlashCd: 0,
+        hitSquash: 0,
         stunTimer: 0,
         knockbackX: 0,
         fromRear: false,
         animPhase: 0,
+        wheelAngle: 0,
         width: 68,
         height: 44,
         isBoss: false,
-        isAir: false
+        isAir: false,
+        siegeChargeCd: 6,
+        siegeTelegraph: 0
       });
     }
     for (let i = 0; i < MAX_PROJECTILES; i++) {
@@ -326,7 +350,7 @@ export class ConvoyBattleEngine {
     this.startStage(this.state.stage);
   }
 
-  public recalcStats(refillVitals = false): void {
+  public recalcStats(refillVitals = false, newlyCoupledId?: ConvoyUnitId): void {
     const prevMaxArmor = Math.max(1, this.stats.maxArmor);
     const prevMaxShield = this.stats.maxShield;
     this.stats = computeConvoyStats(this.state, this.nitroTimer > 0);
@@ -341,10 +365,10 @@ export class ConvoyBattleEngine {
       }
       this.shield = Math.min(this.stats.maxShield, this.shield);
     }
-    this.rebuildConvoySlots();
+    this.rebuildConvoySlots(newlyCoupledId);
   }
 
-  public rebuildConvoySlots(): void {
+  public rebuildConvoySlots(newlyCoupledId?: ConvoyUnitId): void {
     const unlockedIds: ConvoyUnitId[] = [];
     for (const def of CONVOY_UNITS) {
       if (this.state.units[def.id]?.unlocked) {
@@ -353,8 +377,7 @@ export class ConvoyBattleEngine {
     }
     const existingMap = new Map(this.carSlots.map((s) => [s.id, s]));
     const count = unlockedIds.length;
-    // Scale car spacing gracefully so 1..6 cars all stay clearly visible on portrait mobile!
-    const compact = count >= 5 ? 0.78 : count === 4 ? 0.86 : 0.95;
+    const compact = count >= 5 ? 0.78 : count === 4 ? 0.86 : 0.96;
     const rigW = 92 * compact;
     const carW = 68 * compact;
     const gap = 8 * compact;
@@ -368,6 +391,7 @@ export class ConvoyBattleEngine {
       const w = isRig ? rigW : carW;
       const h = isRig ? 56 * compact : 46 * compact;
       const prev = existingMap.get(id);
+      const isNew = newlyCoupledId === id;
       nextSlots.push({
         id,
         x: cursorX,
@@ -377,8 +401,17 @@ export class ConvoyBattleEngine {
         turretAngle: prev?.turretAngle ?? 0,
         recoil: prev?.recoil ?? 0,
         muzzleTimer: prev?.muzzleTimer ?? 0,
-        fireTimer: prev?.fireTimer ?? Math.random() * 0.35
+        fireTimer: prev?.fireTimer ?? Math.random() * 0.3,
+        dropTween: isNew ? 1.0 : prev?.dropTween ?? 0,
+        pitchSpring: isNew ? -0.14 : prev?.pitchSpring ?? 0
       });
+      if (isNew) {
+        this.addShake(5);
+        for (let k = 0; k < 12; k++) {
+          this.spawnParticle('spark', cursorX + (Math.random() - 0.5) * 32, this.roadY - 8, (Math.random() - 0.5) * 180, -70 - Math.random() * 110, 4, 0.42, '#FBBF24');
+        }
+        this.spawnShockRing(cursorX, this.roadY - 12, 42, '#FBBF24');
+      }
       const nextW = i + 1 < unlockedIds.length ? carW : 0;
       cursorX -= w * 0.5 + gap + nextW * 0.5;
     }
@@ -424,16 +457,27 @@ export class ConvoyBattleEngine {
     this.waveSpawned = 0;
     this.waveKilled = 0;
     this.stageClearDelay = 0;
-    this.spawnTimer = 0.55;
-    const isBoss = stage % 10 === 0;
-    if (isBoss) {
+    this.spawnTimer = 0.5;
+    if (isBossStageNum(stage)) {
       this.bossTimer = 45;
-      this.bossWarningTimer = 2.2;
+      this.bossWarningTimer = 2.0;
       audio.playBossWarning();
-      this.cb.onToast(`COLOSSAL CHASE BOSS APPROACHING — STAGE ${stage}!`, 'danger');
+      this.cb.onToast(`COLOSSAL CHASE BOSS — STAGE ${stage}!`, 'danger');
+    } else if (isEliteStageNum(stage)) {
+      this.bossWarningTimer = 0;
+      this.cb.onToast(`ELITE SIEGE SQUAD — STAGE ${stage}!`, 'gold');
     } else {
       this.bossWarningTimer = 0;
     }
+  }
+
+  public challengeNextBoss(): void {
+    if (!this.state.farmingPreviousStage) return;
+    this.state.farmingPreviousStage = false;
+    this.state.stage = Math.max(this.state.stage + 1, this.state.highestStage);
+    this.armor = this.stats.maxArmor;
+    this.shield = this.stats.maxShield;
+    this.startStage(this.state.stage);
   }
 
   private clearEnemies(): void {
@@ -448,11 +492,13 @@ export class ConvoyBattleEngine {
     this.nitroCharge = 0;
     this.stats = computeConvoyStats(this.state, true);
     this.nitroTimer = this.stats.nitroDurationSec;
-    this.addShake(7);
+    this.addShake(8);
+    this.camZoom = 1.04;
     this.screenFlash = 0.35;
+    for (const slot of this.carSlots) slot.pitchSpring = -0.10;
     audio.playNitroIgnite();
     audio.setNitroIntensity(true);
-    this.spawnFloatingText(this.carSlots[0]?.x || 180, this.roadY - 75, 'NITRO OVERDRIVE!', '#FF8C1A', 1.35);
+    this.spawnFloatingText(this.carSlots[0]?.x || 180, this.roadY - 78, 'NITRO OVERDRIVE!', '#FF8C1A', 1.38);
     this.cb.onNitroActivated();
     return true;
   }
@@ -465,14 +511,13 @@ export class ConvoyBattleEngine {
 
     if (id === 'salvo') {
       audio.playMissile();
-      this.addShake(6);
-      const dmg = Math.max(45, this.stats.totalDps * 4.5);
-      // Launch 8 high-arc barrage missiles across screen
+      this.addShake(6.5);
+      const dmg = Math.max(48, this.stats.totalDps * 4.4);
       let count = 0;
       for (const e of this.enemies) {
         if (!e.active) continue;
         for (let k = 0; k < 2; k++) {
-          this.spawnProjectile(false, 'missile', rx - 20 - k * 14, this.roadY - 56, 180 + k * 40, -190 - k * 30, dmg * 0.65, true, 65, e, '#FF6B2B');
+          this.spawnProjectile(false, 'missile', rx - 20 - k * 14, this.roadY - 56, 175 + k * 42, -195 - k * 32, dmg * 0.65, true, 68, e, '#FF6B2B');
           count++;
         }
       }
@@ -481,31 +526,49 @@ export class ConvoyBattleEngine {
           this.spawnProjectile(false, 'missile', rx - 10, this.roadY - 58, 220 + k * 25, -170 - k * 22, dmg, true, 70, null, '#FF6B2B');
         }
       }
-      this.spawnFloatingText(rx, this.roadY - 88, 'MISSILE SALVO!', '#FF5E2B', 1.3);
+      this.spawnFloatingText(rx, this.roadY - 90, 'MISSILE SALVO!', '#FF5E2B', 1.32);
     } else if (id === 'emp') {
       audio.playEmpBlast();
-      this.addShake(8);
+      this.addShake(8.5);
+      this.camZoom = 1.032;
       this.empWaveRadius = 18;
       this.empWaveAlpha = 1.0;
-      const empDmg = Math.max(25, this.stats.totalDps * 2.2);
+      let interruptedBoss = false;
+      const empDmg = Math.max(28, this.stats.totalDps * 2.4);
       for (const e of this.enemies) {
         if (!e.active) continue;
         e.stunTimer = Math.max(e.stunTimer, 4.8);
-        this.damageEnemy(e, empDmg, false, true);
+        let bonus = 1.0;
+        if (e.isBoss && e.siegeTelegraph > 0) {
+          // Rewarding tactical counterplay! Interrupting Boss Siege Cannon deals 2x shock damage!
+          e.siegeTelegraph = 0;
+          e.siegeChargeCd = 7.5;
+          bonus = 2.0;
+          interruptedBoss = true;
+        }
+        this.damageEnemy(e, empDmg * bonus, interruptedBoss, false, 'rail');
       }
-      this.spawnFloatingText(rx + 25, this.roadY - 88, 'EMP PULSE — STUNNED!', '#22D3EE', 1.25);
+      this.spawnFloatingText(
+        rx + 25,
+        this.roadY - 92,
+        interruptedBoss ? 'SIEGE INTERRUPTED! 2x EMP!' : 'EMP PULSE — STUNNED!',
+        '#22D3EE',
+        1.32
+      );
     } else if (id === 'repair') {
       audio.playUpgrade();
       const healAmt = Math.round(this.stats.maxArmor * 0.48);
       this.armor = Math.min(this.stats.maxArmor, this.armor + healAmt);
       this.shield = this.stats.maxShield;
       this.invulnTimer = 4.5;
-      this.spawnFloatingText(rx, this.roadY - 82, `+${healAmt} ARMOR & SHIELD!`, '#22C55E', 1.25);
+      this.spawnShockRing(rx, this.roadY - 28, 65, '#4ADE80');
+      this.spawnFloatingText(rx, this.roadY - 84, `+${healAmt} ARMOR & SHIELD!`, '#4ADE80', 1.28);
     }
     return true;
   }
 
   public refillArmorAndRetryBoss(): void {
+    this.state.farmingPreviousStage = false;
     this.armor = this.stats.maxArmor;
     this.shield = this.stats.maxShield;
     this.invulnTimer = 3.0;
@@ -517,11 +580,15 @@ export class ConvoyBattleEngine {
     const now = Date.now();
     return {
       stage: this.state.stage,
-      isBossStage: this.state.stage % 10 === 0,
+      highestStage: this.state.highestStage,
+      farmingPreviousStage: this.state.farmingPreviousStage,
+      isBossStage: isBossStageNum(this.state.stage),
+      isEliteStage: isEliteStageNum(this.state.stage),
       bossName: this.activeBoss ? ENEMY_DEFS[this.activeBoss.type].name : '',
       bossHp: this.activeBoss ? Math.max(0, this.activeBoss.hp) : 0,
       bossMaxHp: this.activeBoss ? this.activeBoss.maxHp : 1,
       bossTimerSec: Math.max(0, this.bossTimer),
+      bossTelegraphing: Boolean(this.activeBoss && this.activeBoss.active && this.activeBoss.siegeTelegraph > 0),
       waveKilled: this.waveKilled,
       waveTotal: this.waveTotal,
       armor: Math.max(0, Math.round(this.armor)),
@@ -548,17 +615,15 @@ export class ConvoyBattleEngine {
       const x = clientX - rect.left;
       const y = clientY - rect.top;
 
-      // 1. Check Supply Air-Drop Drone tap first (generous mobile hit radius!)
       if (this.supplyDrone.active) {
         const dx = x - this.supplyDrone.x;
         const dy = y - this.supplyDrone.y;
-        if (dx * dx + dy * dy < 54 * 54) {
+        if (dx * dx + dy * dy < 58 * 58) {
           this.claimSupplyDrone();
           return;
         }
       }
 
-      // 2. Manual tactical support tap shot toward tapped enemy (snappy active feedback!)
       let target: EnemyEntity | null = null;
       let bestDist = 999999;
       for (const e of this.enemies) {
@@ -573,21 +638,20 @@ export class ConvoyBattleEngine {
       }
       if (target && this.carSlots[0]) {
         const rig = this.carSlots[0];
-        const dmg = Math.max(6, this.stats.totalDps * 0.22);
+        const dmg = Math.max(6, this.stats.totalDps * 0.20);
         const tx = target.x;
         const ty = target.y - target.height * 0.45;
         const sx = rig.x + 10;
         const sy = rig.y - rig.height * 0.86;
         const ang = Math.atan2(ty - sy, tx - sx);
-        this.spawnProjectile(false, 'bullet', sx, sy, Math.cos(ang) * 560, Math.sin(ang) * 560, dmg, false, 0, target, '#FFF176');
+        this.spawnProjectile(false, 'bullet', sx, sy, Math.cos(ang) * 580, Math.sin(ang) * 580, dmg, false, 0, target, '#FFF176');
+        this.spawnShellCasing(sx - 8, sy);
         audio.playAutocannon();
         this.nitroCharge = Math.min(100, this.nitroCharge + 1.4 * this.stats.nitroChargeMult);
       }
     };
 
-    this.canvas.addEventListener('pointerdown', (ev) => {
-      handleTap(ev.clientX, ev.clientY);
-    });
+    this.canvas.addEventListener('pointerdown', (ev) => handleTap(ev.clientX, ev.clientY));
   }
 
   public claimSupplyDrone(): void {
@@ -595,25 +659,26 @@ export class ConvoyBattleEngine {
     const dx = this.supplyDrone.x;
     const dy = this.supplyDrone.y;
     this.supplyDrone.active = false;
-    this.supplyCooldown = 42 + Math.random() * 18;
+    this.supplyCooldown = 44 + Math.random() * 18;
     audio.playUpgrade();
 
     const salvageBonus = 1 + (this.state.perks.economy_salvage || 0) * 0.20;
-    const giveHyper = Math.random() < 0.45;
+    const giveHyper = Math.random() < 0.48;
     if (giveHyper) {
       this.state.hyperAmmoUntil = Date.now() + 30_000;
       this.recalcStats(false);
-      this.spawnFloatingText(dx, dy, '30s HYPER-AMMO FRENZY!', '#38BDF8', 1.3);
+      this.spawnFloatingText(dx, dy, '30s HYPER-AMMO!', '#38BDF8', 1.32);
       this.cb.onSupplyClaimed('hyper', 0);
     } else {
-      const scrapAmt = Math.max(40, Math.round(getStageBaseScrap(this.state.stage) * this.stats.scrapMult * 15 * salvageBonus));
+      const scrapAmt = Math.max(35, Math.round(getStageBaseScrap(this.state.stage) * this.stats.scrapMult * 10 * salvageBonus));
       for (let i = 0; i < 6; i++) {
         this.spawnScrapOrb(dx + (Math.random() - 0.5) * 30, dy, Math.ceil(scrapAmt / 6));
       }
-      this.spawnFloatingText(dx, dy, `+${scrapAmt} SUPPLY SCRAP!`, '#F59E0B', 1.3);
+      this.spawnFloatingText(dx, dy, `+${scrapAmt} SCRAP!`, '#F59E0B', 1.32);
       this.cb.onSupplyClaimed('scrap', scrapAmt);
     }
-    this.spawnExplosion(dx, dy, 0.7);
+    this.spawnExplosion(dx, dy, 0.72);
+    this.spawnShockRing(dx, dy, 54, '#FBBF24');
   }
 
   // ============== MAIN SIMULATION UPDATE ==============
@@ -622,7 +687,6 @@ export class ConvoyBattleEngine {
     this.animTime += dt;
     this.state.stats.playTimeSec += realDt;
 
-    // Refresh stats cleanly when timed buffs expire
     const nitroWasActive = this.nitroTimer > 0;
     if (this.nitroTimer > 0) {
       this.nitroTimer = Math.max(0, this.nitroTimer - dt);
@@ -632,29 +696,37 @@ export class ConvoyBattleEngine {
       }
     }
     if (this.invulnTimer > 0) this.invulnTimer = Math.max(0, this.invulnTimer - dt);
+    if (this.shieldHitPulse > 0) this.shieldHitPulse = Math.max(0, this.shieldHitPulse - realDt * 4.5);
     if (this.bossWarningTimer > 0) this.bossWarningTimer = Math.max(0, this.bossWarningTimer - realDt);
     if (this.shakeMag > 0) this.shakeMag = Math.max(0, this.shakeMag - realDt * 24);
     if (this.screenFlash > 0) this.screenFlash = Math.max(0, this.screenFlash - realDt * 1.6);
 
+    // Smooth camera zoom-punch spring back toward 1.0 (or 1.022 during Nitro)
+    const targetZoom = this.nitroTimer > 0 ? 1.024 : 1.0;
+    this.camZoom += (targetZoom - this.camZoom) * Math.min(1, realDt * 6.5);
+
     if (this.empWaveAlpha > 0) {
-      this.empWaveRadius += dt * 460;
-      this.empWaveAlpha = Math.max(0, this.empWaveAlpha - dt * 1.4);
+      this.empWaveRadius += dt * 480;
+      this.empWaveAlpha = Math.max(0, this.empWaveAlpha - dt * 1.45);
     }
 
-    // Cooldowns tick on sim clock
     for (const k of ['salvo', 'emp', 'repair'] as UltimateId[]) {
-      if (this.ultCooldowns[k] > 0) {
-        this.ultCooldowns[k] = Math.max(0, this.ultCooldowns[k] - dt);
-      }
+      if (this.ultCooldowns[k] > 0) this.ultCooldowns[k] = Math.max(0, this.ultCooldowns[k] - dt);
     }
 
-    // Parallax scrolling speed
-    const nitroSpeedMult = this.nitroTimer > 0 ? 2.15 : 1.0;
+    const nitroSpeedMult = this.nitroTimer > 0 ? 2.25 : 1.0;
     this.scrollSky = (this.scrollSky + 16 * nitroSpeedMult * dt) % 1024;
     this.scrollMesas = (this.scrollMesas + 62 * nitroSpeedMult * dt) % 1024;
-    this.scrollRoad = (this.scrollRoad + 225 * nitroSpeedMult * dt) % 1024;
+    this.scrollRoad = (this.scrollRoad + 235 * nitroSpeedMult * dt) % 1024;
+    this.wheelPhase += dt * 15 * nitroSpeedMult;
 
-    // Continuous Convoy Repair & Shield Recharge
+    // Update car drop-in & pitch springs
+    for (const slot of this.carSlots) {
+      if (slot.dropTween > 0) slot.dropTween = Math.max(0, slot.dropTween - realDt * 2.6);
+      slot.pitchSpring *= Math.max(0, 1 - realDt * 9);
+    }
+
+    // Convoy Repair & Shield Recharge
     if (this.stats.healPerSec > 0 && this.armor < this.stats.maxArmor) {
       this.armor = Math.min(this.stats.maxArmor, this.armor + this.stats.healPerSec * dt);
     }
@@ -664,23 +736,13 @@ export class ConvoyBattleEngine {
       this.shield = Math.min(this.stats.maxShield, this.shield + this.stats.maxShield * 0.14 * dt);
     }
 
-    // Wheel dust & exhaust particles
     this.emitConvoyAmbientVfx(dt, nitroSpeedMult);
-    this.repairDronePhase += dt * 2.8;
+    this.repairDronePhase += dt * 2.9;
 
-    // Supply Air-Drop Drone logic
     this.updateSupplyDrone(dt);
-
-    // Wave / Boss Spawning
     this.updateSpawning(dt);
-
-    // Convoy Turrets AI & Firing
     this.updateConvoyWeapons(dt);
-
-    // Enemies AI & Nitro Ramming
     this.updateEnemies(dt);
-
-    // Projectiles, Particles, Floating Texts, Scrap Orbs
     this.updateProjectiles(dt);
     this.updateParticles(dt);
     this.updateTexts(realDt);
@@ -691,13 +753,15 @@ export class ConvoyBattleEngine {
       this.stageClearDelay -= realDt;
       if (this.stageClearDelay <= 0) {
         const cleared = this.state.stage;
-        const wasBoss = cleared % 10 === 0;
-        this.state.stage += 1;
-        if (this.state.stage > this.state.highestStage) {
-          this.state.highestStage = this.state.stage;
+        const wasBoss = isBossStageNum(cleared);
+        // If player is intentionally farming a pre-boss stage, loop cleanly until they tap FIGHT BOSS!
+        if (!this.state.farmingPreviousStage) {
+          this.state.stage += 1;
+          if (this.state.stage > this.state.highestStage) {
+            this.state.highestStage = this.state.stage;
+          }
         }
-        // Small armor top-up between stages so momentum stays crisp
-        this.armor = Math.min(this.stats.maxArmor, this.armor + this.stats.maxArmor * 0.25);
+        this.armor = Math.min(this.stats.maxArmor, this.armor + this.stats.maxArmor * 0.22);
         this.cb.onStageCleared(cleared, wasBoss);
         this.startStage(this.state.stage);
       }
@@ -705,16 +769,16 @@ export class ConvoyBattleEngine {
   }
 
   private emitConvoyAmbientVfx(dt: number, speedMult: number): void {
-    if (Math.random() < dt * 24 * speedMult) {
+    if (Math.random() < dt * 28 * speedMult) {
       const slot = this.carSlots[Math.floor(Math.random() * this.carSlots.length)];
       if (slot) {
-        this.spawnParticle('dust', slot.x - slot.width * 0.28, this.roadY - 2, -95 * speedMult - Math.random() * 40, -14 - Math.random() * 18, 7 + Math.random() * 7, 0.42, 'rgba(218, 178, 132, 0.65)');
+        this.spawnParticle('dust', slot.x - slot.width * 0.28, this.roadY - 2, -105 * speedMult - Math.random() * 45, -14 - Math.random() * 20, 7 + Math.random() * 7, 0.42, 'rgba(218, 178, 132, 0.62)');
       }
     }
     const rig = this.carSlots[0];
-    if (rig && Math.random() < dt * (this.nitroTimer > 0 ? 35 : 10)) {
-      const col = this.nitroTimer > 0 ? '#FF9F1C' : 'rgba(95, 100, 108, 0.45)';
-      this.spawnParticle('smoke', rig.x - rig.width * 0.14, rig.y - rig.height * 0.92, -75 * speedMult, -28 - Math.random() * 16, this.nitroTimer > 0 ? 9 : 6, 0.5, col);
+    if (rig && Math.random() < dt * (this.nitroTimer > 0 ? 38 : 11)) {
+      const col = this.nitroTimer > 0 ? '#FF9F1C' : 'rgba(95, 100, 108, 0.42)';
+      this.spawnParticle('smoke', rig.x - rig.width * 0.14, rig.y - rig.height * 0.92, -80 * speedMult, -30 - Math.random() * 18, this.nitroTimer > 0 ? 9 : 6, 0.5, col);
     }
   }
 
@@ -724,14 +788,14 @@ export class ConvoyBattleEngine {
       this.supplyDrone.x += this.supplyDrone.vx * dt;
       if (this.supplyDrone.x < -70) {
         this.supplyDrone.active = false;
-        this.supplyCooldown = 35 + Math.random() * 15;
+        this.supplyCooldown = 38 + Math.random() * 16;
       }
     } else {
       this.supplyCooldown -= dt;
       if (this.supplyCooldown <= 0) {
         this.supplyDrone.active = true;
         this.supplyDrone.x = this.width + 55;
-        this.supplyDrone.y = Math.max(66, this.height * 0.24);
+        this.supplyDrone.y = Math.max(76, this.height * 0.26);
         this.supplyDrone.vx = -42;
         this.supplyDrone.bob = 0;
       }
@@ -739,8 +803,7 @@ export class ConvoyBattleEngine {
   }
 
   private updateSpawning(dt: number): void {
-    const isBossStage = this.state.stage % 10 === 0;
-    if (isBossStage) {
+    if (isBossStageNum(this.state.stage)) {
       if (this.bossWarningTimer > 0) return;
       if (this.waveSpawned === 0) {
         this.spawnBossForStage(this.state.stage);
@@ -749,11 +812,12 @@ export class ConvoyBattleEngine {
       if (this.activeBoss && this.activeBoss.active) {
         this.bossTimer -= dt;
         if (this.bossTimer <= 0) {
-          // Boss escaped! Drop back 1 stage so player farms smoothly (idle-friendly!)
-          this.cb.onBossFailed(this.state.stage);
-          this.state.stage = Math.max(1, this.state.stage - 1);
+          const bossStage = this.state.stage;
+          this.state.stage = Math.max(1, bossStage - 1);
+          this.state.farmingPreviousStage = true;
           this.armor = this.stats.maxArmor;
           this.shield = this.stats.maxShield;
+          this.cb.onBossFailed(bossStage);
           this.startStage(this.state.stage);
         }
       }
@@ -765,9 +829,10 @@ export class ConvoyBattleEngine {
       if (this.spawnTimer <= 0) {
         const activeCount = this.enemies.reduce((acc, e) => acc + (e.active ? 1 : 0), 0);
         if (activeCount < 5) {
-          this.spawnRaiderForStage(this.state.stage);
+          const spawnAsElite = isEliteStageNum(this.state.stage) && this.waveSpawned === this.waveTotal - 1;
+          this.spawnRaiderForStage(this.state.stage, spawnAsElite);
           this.waveSpawned++;
-          this.spawnTimer = 1.05 + Math.random() * 0.65;
+          this.spawnTimer = 0.95 + Math.random() * 0.6;
         }
       }
     }
@@ -785,6 +850,7 @@ export class ConvoyBattleEngine {
     const baseDps = getStageBaseEnemyDps(stage);
     e.active = true;
     e.type = bossType;
+    e.isElite = false;
     e.isBoss = true;
     e.isAir = def.isAir;
     e.width = def.width;
@@ -796,12 +862,17 @@ export class ConvoyBattleEngine {
     e.maxHp = Math.round(baseHp * def.hpMult);
     e.hp = e.maxHp;
     e.dps = baseDps * def.dpsMult;
-    e.fireCd = 1.6;
+    e.fireCd = 1.5;
     e.hitFlash = 0;
+    e.hitFlashCd = 0;
+    e.hitSquash = 0;
     e.stunTimer = 0;
     e.knockbackX = 0;
     e.fromRear = false;
     e.animPhase = 0;
+    e.wheelAngle = 0;
+    e.siegeChargeCd = 5.5;
+    e.siegeTelegraph = 0;
     this.activeBoss = e;
 
     if (!this.state.discoveredEnemies.includes(bossType)) {
@@ -809,44 +880,52 @@ export class ConvoyBattleEngine {
     }
   }
 
-  private spawnRaiderForStage(stage: number): void {
+  private spawnRaiderForStage(stage: number, asElite: boolean): void {
     const e = this.enemies.find((slot) => !slot.active);
     if (!e) return;
 
-    // Unlock enemy variety steadily from Stage 1 onward
     const pool: EnemyTypeId[] = ['buggy'];
-    if (stage >= 2) pool.push('drone');
-    if (stage >= 3) pool.push('rammer');
-    if (stage >= 5) pool.push('artillery');
-    if (stage >= 7) pool.push('mech');
+    if (stage >= 2) pool.push('rammer');
+    if (stage >= 3) pool.push('drone');
+    if (stage >= 4) pool.push('artillery');
+    if (stage >= 6) pool.push('mech');
 
-    const type = pool[Math.floor(Math.random() * pool.length)];
+    const type: EnemyTypeId = asElite
+      ? stage >= 6
+        ? 'mech'
+        : 'rammer'
+      : pool[Math.floor(Math.random() * pool.length)];
     const def = ENEMY_DEFS[type];
     const baseHp = getStageBaseEnemyHp(stage);
     const baseDps = getStageBaseEnemyDps(stage);
+    const canRear = !asElite && type === 'buggy' && this.carSlots.length <= 3 && Math.random() < 0.16;
 
-    // Occasional rear flank ambush for fast buggies when convoy has room
-    const canRear = type === 'buggy' && this.carSlots.length <= 3 && Math.random() < 0.16;
-
+    const scale = asElite ? 1.24 : 1.0;
     e.active = true;
     e.type = type;
+    e.isElite = asElite;
     e.isBoss = false;
     e.isAir = def.isAir;
-    e.width = def.width;
-    e.height = def.height;
+    e.width = Math.round(def.width * scale);
+    e.height = Math.round(def.height * scale);
     e.fromRear = canRear;
-    e.x = canRear ? -55 : this.width + 48 + Math.random() * 35;
-    e.baseY = def.isAir ? this.roadY - 96 - Math.random() * 44 : this.roadY + (Math.random() - 0.5) * 8;
+    e.x = canRear ? -55 : this.width + 48 + Math.random() * 32;
+    e.baseY = def.isAir ? this.roadY - 96 - Math.random() * 42 : this.roadY + (Math.random() - 0.5) * 6;
     e.y = e.baseY;
     e.vx = canRear ? def.speed : -def.speed;
-    e.maxHp = Math.max(12, Math.round(baseHp * def.hpMult));
+    e.maxHp = Math.max(15, Math.round(baseHp * def.hpMult * (asElite ? 2.6 : 1.0)));
     e.hp = e.maxHp;
-    e.dps = baseDps * def.dpsMult;
-    e.fireCd = 0.9 + Math.random() * 0.8;
+    e.dps = baseDps * def.dpsMult * (asElite ? 1.45 : 1.0);
+    e.fireCd = 0.85 + Math.random() * 0.7;
     e.hitFlash = 0;
+    e.hitFlashCd = 0;
+    e.hitSquash = 0;
     e.stunTimer = 0;
     e.knockbackX = 0;
     e.animPhase = Math.random() * Math.PI * 2;
+    e.wheelAngle = 0;
+    e.siegeChargeCd = 99;
+    e.siegeTelegraph = 0;
 
     if (!this.state.discoveredEnemies.includes(type)) {
       this.state.discoveredEnemies.push(type);
@@ -858,10 +937,9 @@ export class ConvoyBattleEngine {
     if (!rig) return;
 
     for (const slot of this.carSlots) {
-      if (slot.recoil > 0) slot.recoil = Math.max(0, slot.recoil - dt * 28);
+      if (slot.recoil > 0) slot.recoil = Math.max(0, slot.recoil - dt * 32);
       if (slot.muzzleTimer > 0) slot.muzzleTimer = Math.max(0, slot.muzzleTimer - dt);
 
-      // Find nearest active enemy for turret tracking
       const target = this.pickTargetForCar(slot);
       if (target) {
         const tx = target.x;
@@ -869,11 +947,10 @@ export class ConvoyBattleEngine {
         const sx = slot.x;
         const sy = slot.y - slot.height * 0.82;
         const desired = Math.atan2(ty - sy, tx - sx);
-        // Smooth turret rotation
         let diff = desired - slot.turretAngle;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
-        slot.turretAngle += diff * Math.min(1, dt * 11);
+        slot.turretAngle += diff * Math.min(1, dt * 13);
       } else {
         slot.turretAngle *= Math.max(0, 1 - dt * 5);
       }
@@ -896,9 +973,9 @@ export class ConvoyBattleEngine {
     for (const e of this.enemies) {
       if (!e.active || e.x > this.width + 25 || e.x < -30) continue;
       let score = -Math.abs(e.x - slot.x);
-      if (slot.id === 'gatling' && e.isAir) score += 160;
-      if (slot.id === 'railgun' && (e.isBoss || e.type === 'mech')) score += 240;
-      if (slot.id === 'missile' && (e.type === 'artillery' || e.isBoss)) score += 140;
+      if (slot.id === 'gatling' && e.isAir) score += 170;
+      if (slot.id === 'railgun' && (e.isBoss || e.type === 'mech' || e.isElite)) score += 260;
+      if (slot.id === 'missile' && (e.type === 'artillery' || e.type === 'mech' || e.isBoss)) score += 160;
       if (score > bestScore) {
         bestScore = score;
         best = e;
@@ -920,32 +997,33 @@ export class ConvoyBattleEngine {
     const ty = target.y - target.height * 0.48;
     const ang = Math.atan2(ty - sy, tx - sx);
 
-    slot.recoil = slot.id === 'railgun' ? 8 : slot.id === 'gatling' ? 3 : 5;
-    slot.muzzleTimer = 0.09;
+    slot.recoil = slot.id === 'railgun' ? 9 : slot.id === 'gatling' ? 3.5 : 5.5;
+    slot.pitchSpring = slot.id === 'railgun' ? -0.07 : slot.id === 'missile' ? -0.05 : -0.025;
+    slot.muzzleTimer = 0.085;
 
     if (slot.id === 'rig') {
-      this.spawnProjectile(false, 'bullet', sx, sy, Math.cos(ang) * 520, Math.sin(ang) * 520, shotDmg, isCrit, 0, target, '#FBBF24');
+      this.spawnProjectile(false, 'bullet', sx, sy, Math.cos(ang) * 550, Math.sin(ang) * 550, shotDmg, isCrit, 0, target, '#FBBF24');
+      this.spawnShellCasing(slot.x - 10, sy - 2);
       audio.playAutocannon();
     } else if (slot.id === 'gatling') {
-      const spread = (Math.random() - 0.5) * 0.10;
-      this.spawnProjectile(false, 'gatling', sx, sy + (Math.random() - 0.5) * 5, Math.cos(ang + spread) * 620, Math.sin(ang + spread) * 620, shotDmg, isCrit, 0, target, '#FDE047');
+      const spread = (Math.random() - 0.5) * 0.09;
+      this.spawnProjectile(false, 'gatling', sx, sy + (Math.random() - 0.5) * 5, Math.cos(ang + spread) * 650, Math.sin(ang + spread) * 650, shotDmg, isCrit, 0, target, '#FDE047');
+      if (Math.random() < 0.45) this.spawnShellCasing(slot.x - 8, sy);
       audio.playGatling();
     } else if (slot.id === 'missile') {
-      const splash = this.state.units.railgun.unlocked ? 78 : 58;
-      this.spawnProjectile(false, 'missile', sx, sy - 6, 130, -185, shotDmg, isCrit, splash, target, '#FB923C');
+      const splash = this.state.units.railgun.unlocked ? 80 : 60;
+      this.spawnProjectile(false, 'missile', sx, sy - 6, 135, -195, shotDmg, isCrit, splash, target, '#FB923C');
       audio.playMissile();
     } else if (slot.id === 'railgun') {
-      // Instant electromagnetic beam + piercing hit!
       audio.playRailgun();
-      this.addShake(3.2);
+      this.addShake(3.8);
       this.spawnBeam(sx, sy, tx, ty, isCrit ? '#67E8F9' : '#38BDF8');
-      this.damageEnemy(target, shotDmg, isCrit, false);
+      this.spawnShockRing(tx, ty, isCrit ? 48 : 34, '#38BDF8');
+      this.damageEnemy(target, shotDmg, isCrit, false, 'rail');
     } else if (slot.id === 'repair') {
-      // Welding drone micro-pulse
-      this.spawnProjectile(false, 'bullet', sx, sy - 26, Math.cos(ang) * 460, Math.sin(ang) * 460, shotDmg, isCrit, 0, target, '#4ADE80');
+      this.spawnProjectile(false, 'bullet', sx, sy - 26, Math.cos(ang) * 480, Math.sin(ang) * 480, shotDmg, isCrit, 0, target, '#4ADE80');
     } else if (slot.id === 'shield') {
-      // Plasma capacitor arc bolt
-      this.spawnProjectile(false, 'rail', sx, sy - 10, Math.cos(ang) * 500, Math.sin(ang) * 500, shotDmg, isCrit, 28, target, '#22D3EE');
+      this.spawnProjectile(false, 'rail', sx, sy - 10, Math.cos(ang) * 520, Math.sin(ang) * 520, shotDmg, isCrit, 30, target, '#22D3EE');
     }
   }
 
@@ -958,7 +1036,10 @@ export class ConvoyBattleEngine {
     for (const e of this.enemies) {
       if (!e.active) continue;
       e.animPhase += dt * (e.isAir ? 5.2 : 12);
+      e.wheelAngle -= dt * 13;
       if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt);
+      if (e.hitFlashCd > 0) e.hitFlashCd = Math.max(0, e.hitFlashCd - dt);
+      if (e.hitSquash > 0) e.hitSquash = Math.max(0, e.hitSquash - dt * 6.5);
       if (e.knockbackX !== 0) {
         e.x += e.knockbackX * dt * 8;
         e.knockbackX *= Math.max(0, 1 - dt * 10);
@@ -976,7 +1057,7 @@ export class ConvoyBattleEngine {
         } else {
           e.fireCd -= dt;
           if (e.fireCd <= 0) {
-            e.fireCd = 1.15;
+            e.fireCd = 1.1;
             this.enemyAttack(e, tailRearX, this.roadY - 24);
           }
         }
@@ -985,29 +1066,58 @@ export class ConvoyBattleEngine {
         if (e.x > stopX) {
           e.x -= def.speed * dt;
         } else {
-          // Hold engagement hover/pace
           e.x += Math.sin(e.animPhase * 0.35) * 14 * dt;
+
+          // Colossal Boss Telegraphed Heavy Siege Cannon!
+          if (e.isBoss) {
+            if (e.siegeTelegraph > 0) {
+              e.siegeTelegraph -= dt;
+              if (Math.random() < dt * 26) {
+                this.spawnParticle('spark', e.x - e.width * 0.4, e.y - e.height * 0.55, (Math.random() - 0.5) * 70, (Math.random() - 0.5) * 70, 4.5, 0.25, '#EF4444');
+              }
+              if (e.siegeTelegraph <= 0) {
+                // Fire 3-shell Heavy Siege Volley!
+                this.addShake(7);
+                audio.playExplosion(false);
+                for (let s = 0; s < 3; s++) {
+                  const sx = e.x - e.width * 0.4;
+                  const sy = e.y - e.height * 0.55 - s * 10;
+                  const ang = Math.atan2(this.roadY - 24 - sy, leadFrontX - 24 - sx);
+                  this.spawnProjectile(true, 'boss_siege', sx, sy, Math.cos(ang) * (270 + s * 35), Math.sin(ang) * (270 + s * 35), e.dps * 1.35, false, 0, null, '#F97316');
+                }
+                e.siegeChargeCd = 7.2;
+              }
+              continue;
+            } else {
+              e.siegeChargeCd -= dt;
+              if (e.siegeChargeCd <= 0) {
+                e.siegeTelegraph = 1.55;
+                audio.playBossTelegraph();
+                this.spawnFloatingText(e.x, e.y - e.height - 14, '⚠ SIEGE VOLLEY — USE EMP!', '#FCA5A5', 1.2);
+                continue;
+              }
+            }
+          }
+
           e.fireCd -= dt;
           if (e.fireCd <= 0) {
-            e.fireCd = e.isBoss ? 1.35 : e.type === 'rammer' ? 0.75 : 1.3;
+            e.fireCd = e.isBoss ? 1.3 : e.type === 'rammer' ? 0.72 : 1.25;
             this.enemyAttack(e, leadFrontX - 18, this.roadY - 26);
           }
         }
       }
 
-      // Hover or road bounce
       e.y = e.isAir ? e.baseY + Math.sin(e.animPhase) * 8 : e.baseY + Math.sin(e.animPhase) * 1.4;
 
-      // Nitro Overdrive Ramming Damage against frontline ground enemies!
-      if (this.nitroTimer > 0 && !e.isAir && e.x < leadFrontX + 52 && e.x > leadFrontX - 20) {
-        const ramDmg = this.stats.totalDps * 1.6 * dt;
-        this.damageEnemy(e, ramDmg, false, false);
+      // Nitro Overdrive Ramming!
+      if (this.nitroTimer > 0 && !e.isAir && e.x < leadFrontX + 54 && e.x > leadFrontX - 20) {
+        const ramDmg = this.stats.totalDps * 1.55 * dt;
+        this.damageEnemy(e, ramDmg, false, true, 'missile');
         e.knockbackX = 18;
       }
 
-      // Dust behind ground enemies
-      if (!e.isAir && Math.random() < dt * 8) {
-        this.spawnParticle('dust', e.x + e.width * 0.25, this.roadY, 35, -10, 6, 0.35, 'rgba(180,150,120,0.55)');
+      if (!e.isAir && Math.random() < dt * 9) {
+        this.spawnParticle('dust', e.x + e.width * 0.25, this.roadY, 35, -10, 6, 0.35, 'rgba(180,150,120,0.52)');
       }
     }
   }
@@ -1016,9 +1126,10 @@ export class ConvoyBattleEngine {
     const sx = e.fromRear ? e.x + e.width * 0.3 : e.x - e.width * 0.38;
     const sy = e.y - e.height * 0.55;
     if (e.type === 'rammer') {
-      // Melee saw ram sparks!
-      this.damageConvoy(e.dps * 0.75);
-      this.spawnParticle('spark', targetX + 8, targetY, -60, -80, 5, 0.25, '#F97316');
+      this.damageConvoy(e.dps * 0.78);
+      for (let i = 0; i < 4; i++) {
+        this.spawnParticle('spark', targetX + 6, targetY, -40 - Math.random() * 60, -40 - Math.random() * 80, 4, 0.24, '#F97316');
+      }
       return;
     }
     const ang = Math.atan2(targetY - sy, targetX - sx);
@@ -1032,6 +1143,7 @@ export class ConvoyBattleEngine {
     let rem = amount;
     if (this.shield > 0) {
       this.shieldRegenDelay = 3.2;
+      this.shieldHitPulse = 1.0;
       const absorbed = Math.min(this.shield, rem);
       this.shield -= absorbed;
       rem -= absorbed;
@@ -1039,27 +1151,52 @@ export class ConvoyBattleEngine {
       if (rem <= 0) return;
     }
     this.armor -= rem;
-    this.addShake(2.2);
+    audio.playArmorHit();
+    this.addShake(2.6);
     if (this.armor <= 0) {
-      // Emergency convoy hull repair & fallback 1 stage cleanly (idle-friendly, zero frustrating game-over dead-end!)
+      const prevStage = this.state.stage;
       this.armor = this.stats.maxArmor;
       this.shield = this.stats.maxShield;
       this.invulnTimer = 2.5;
       audio.playExplosion(true);
-      this.addShake(8);
-      if (this.state.stage % 10 === 0) {
-        this.cb.onBossFailed(this.state.stage);
+      this.addShake(9);
+      this.state.stage = Math.max(1, prevStage - 1);
+      if (isBossStageNum(prevStage)) {
+        this.state.farmingPreviousStage = true;
+        this.cb.onBossFailed(prevStage);
+      } else {
+        this.cb.onToast(`Hull Breached! Regrouping to Stage ${this.state.stage} — upgrade Armor & Cars!`, 'danger');
       }
-      this.state.stage = Math.max(1, this.state.stage - 1);
-      this.cb.onToast('Hull Breached! Emergency repair active — regrouping 1 stage back.', 'danger');
       this.startStage(this.state.stage);
     }
   }
 
-  private damageEnemy(e: EnemyEntity, dmg: number, isCrit: boolean, silentText: boolean): void {
+  private damageEnemy(
+    e: EnemyEntity,
+    dmg: number,
+    isCrit: boolean,
+    silentText: boolean,
+    kind: Projectile['kind']
+  ): void {
     if (!e.active) return;
-    e.hp -= dmg;
-    e.hitFlash = 0.08;
+
+    // Tactical armor mechanic: Heavy Mech Walkers resist 30% light bullet/gatling fire!
+    let finalDmg = dmg;
+    let resisted = false;
+    if (e.type === 'mech' && (kind === 'bullet' || kind === 'gatling')) {
+      finalDmg *= 0.7;
+      resisted = true;
+    }
+
+    e.hp -= finalDmg;
+
+    // FIXED HIT FLASH: Ultra-brief warm amber flash with 115ms cooldown so enemies NEVER turn flat gray!
+    if (e.hitFlashCd <= 0) {
+      e.hitFlash = 0.042;
+      e.hitFlashCd = 0.115;
+    }
+    e.hitSquash = Math.min(1.0, e.hitSquash + (isCrit ? 0.85 : 0.42));
+
     if (!e.isBoss && !e.fromRear) {
       e.knockbackX = Math.min(20, e.knockbackX + (isCrit ? 12 : 4));
     }
@@ -1069,13 +1206,13 @@ export class ConvoyBattleEngine {
     }
 
     if (!silentText && this.state.settings.floatingNumbers) {
-      const display = dmg >= 1000 ? `${(dmg / 1000).toFixed(1)}K` : Math.max(1, Math.round(dmg)).toString();
+      const display = finalDmg >= 1000 ? `${(finalDmg / 1000).toFixed(1)}K` : Math.max(1, Math.round(finalDmg)).toString();
       this.spawnFloatingText(
         e.x + (Math.random() - 0.5) * 24,
-        e.y - e.height * 0.72,
+        e.y - e.height * 0.76,
         isCrit ? `${display}!` : display,
-        isCrit ? '#FDE047' : '#FFFFFF',
-        isCrit ? 1.25 : 0.92
+        isCrit ? '#FDE047' : resisted ? '#CBD5E1' : '#FFFFFF',
+        isCrit ? 1.32 : 0.96
       );
     }
 
@@ -1087,31 +1224,41 @@ export class ConvoyBattleEngine {
   private killEnemy(e: EnemyEntity): void {
     e.active = false;
     const isBoss = e.isBoss;
+    const isElite = e.isElite;
     if (isBoss) this.activeBoss = null;
 
-    audio.playExplosion(isBoss);
-    this.addShake(isBoss ? 12 : 3.5);
-    this.spawnExplosion(e.x, e.y - e.height * 0.45, isBoss ? 1.9 : 0.95);
+    audio.playExplosion(isBoss || isElite);
+    this.addShake(isBoss ? 13 : isElite ? 7 : 3.8);
+    if (isBoss) this.camZoom = 1.05;
 
-    // Debris sparks burst
-    const debrisCount = isBoss ? 22 : 8;
+    this.spawnExplosion(e.x, e.y - e.height * 0.45, isBoss ? 2.1 : isElite ? 1.35 : 0.98);
+    this.spawnShockRing(e.x, e.y - e.height * 0.45, isBoss ? 115 : isElite ? 70 : 44, isBoss ? '#FDE047' : '#FB923C');
+
+    // Boss chain secondary explosions!
+    if (isBoss) {
+      for (let k = 0; k < 3; k++) {
+        this.spawnExplosion(e.x + (k - 1) * 38, e.y - e.height * (0.3 + k * 0.2), 1.3);
+      }
+    }
+
+    const debrisCount = isBoss ? 26 : isElite ? 14 : 9;
     for (let i = 0; i < debrisCount; i++) {
       this.spawnParticle(
         'debris',
         e.x,
-        e.y - e.height * 0.4,
-        (Math.random() - 0.5) * 260,
-        -120 - Math.random() * 190,
+        e.y - e.height * 0.42,
+        (Math.random() - 0.5) * 290,
+        -130 - Math.random() * 210,
         4 + Math.random() * 5,
-        0.55 + Math.random() * 0.35,
-        i % 2 === 0 ? '#F97316' : '#475569'
+        0.58 + Math.random() * 0.35,
+        i % 3 === 0 ? '#F97316' : i % 3 === 1 ? '#FDE047' : '#334155'
       );
     }
 
-    // Scrap & Tech Cores payout!
     const baseScrap = getStageBaseScrap(this.state.stage);
-    const totalScrap = Math.max(4, Math.round(baseScrap * (isBoss ? 12 : 1) * this.stats.scrapMult));
-    const orbsToSpawn = isBoss ? 8 : 3;
+    const mult = isBoss ? 12 : isElite ? 3.5 : 1;
+    const totalScrap = Math.max(4, Math.round(baseScrap * mult * this.stats.scrapMult));
+    const orbsToSpawn = isBoss ? 8 : isElite ? 5 : 3;
     const perOrb = Math.max(1, Math.ceil(totalScrap / orbsToSpawn));
     for (let i = 0; i < orbsToSpawn; i++) {
       this.spawnScrapOrb(e.x + (Math.random() - 0.5) * 28, e.y - e.height * 0.4, perOrb);
@@ -1121,18 +1268,21 @@ export class ConvoyBattleEngine {
       const biome = BIOMES.find((b) => b.id === this.state.activeBiome) || BIOMES[0];
       const cores = Math.floor(2 + this.state.stage / 10) + biome.coreBonus;
       this.cb.onCoresEarned(cores);
-      this.spawnFloatingText(e.x, e.y - e.height, `BOSS DOWN! +${cores} CORES`, '#38BDF8', 1.4);
+      this.spawnFloatingText(e.x, e.y - e.height, `BOSS SHATTERED! +${cores} CORES`, '#38BDF8', 1.45);
+    } else if (isElite) {
+      this.cb.onCoresEarned(1);
+      this.spawnFloatingText(e.x, e.y - e.height, 'ELITE DOWN! +1 CORE', '#FDE047', 1.28);
     }
 
     if (this.nitroTimer === 0) {
-      this.nitroCharge = Math.min(100, this.nitroCharge + (isBoss ? 35 : 5.5) * this.stats.nitroChargeMult);
+      this.nitroCharge = Math.min(100, this.nitroCharge + (isBoss ? 36 : isElite ? 14 : 5.5) * this.stats.nitroChargeMult);
     }
 
     this.waveKilled++;
     this.cb.onEnemyKilled(e.type, isBoss);
 
     if (this.waveKilled >= this.waveTotal) {
-      this.stageClearDelay = isBoss ? 1.15 : 0.55;
+      this.stageClearDelay = isBoss ? 1.25 : 0.55;
     }
   }
 
@@ -1149,7 +1299,6 @@ export class ConvoyBattleEngine {
       }
 
       if (p.kind === 'missile') {
-        // Homing arc toward target!
         if (!p.targetRef || !p.targetRef.active) {
           p.targetRef = this.enemies.find((en) => en.active) || null;
         }
@@ -1159,17 +1308,16 @@ export class ConvoyBattleEngine {
           const dx = tx - p.x;
           const dy = ty - p.y;
           const dist = Math.hypot(dx, dy) || 1;
-          p.vx += (dx / dist) * 1150 * dt;
-          p.vy += (dy / dist) * 1150 * dt;
+          p.vx += (dx / dist) * 1220 * dt;
+          p.vy += (dy / dist) * 1220 * dt;
           const spd = Math.hypot(p.vx, p.vy);
-          if (spd > 440) {
-            p.vx = (p.vx / spd) * 440;
-            p.vy = (p.vy / spd) * 440;
+          if (spd > 460) {
+            p.vx = (p.vx / spd) * 460;
+            p.vy = (p.vy / spd) * 460;
           }
         }
-        // Smoke trail
-        if (Math.random() < dt * 35) {
-          this.spawnParticle('smoke', p.x, p.y, -25, 0, 5, 0.28, 'rgba(235,235,235,0.65)');
+        if (Math.random() < dt * 42) {
+          this.spawnParticle('smoke', p.x, p.y, -28, 0, 5.5, 0.30, 'rgba(245,245,245,0.68)');
         }
       }
 
@@ -1185,7 +1333,12 @@ export class ConvoyBattleEngine {
         if (Math.abs(p.x - rigHitX) < 34 && Math.abs(p.y - (this.roadY - 26)) < 34) {
           p.active = false;
           this.damageConvoy(p.dmg);
-          this.spawnParticle('spark', p.x, p.y, 40, -60, 5, 0.2, '#FB923C');
+          if (p.kind === 'boss_siege') {
+            this.spawnExplosion(p.x, p.y, 0.75);
+            this.addShake(5);
+          } else {
+            this.spawnParticle('spark', p.x, p.y, 40, -60, 5, 0.22, '#FB923C');
+          }
         }
       } else {
         for (const e of this.enemies) {
@@ -1195,18 +1348,22 @@ export class ConvoyBattleEngine {
           if (p.x >= e.x - halfW && p.x <= e.x + halfW && p.y >= topY && p.y <= e.y + 8) {
             p.active = false;
             if (p.splashRadius > 0) {
-              this.spawnExplosion(p.x, p.y, 0.72);
+              this.spawnExplosion(p.x, p.y, 0.78);
+              this.spawnShockRing(p.x, p.y, p.splashRadius * 0.85, '#FB923C');
               audio.playExplosion(false);
               for (const other of this.enemies) {
                 if (!other.active) continue;
                 const d = Math.hypot(other.x - p.x, other.y - other.height * 0.5 - p.y);
                 if (d <= p.splashRadius) {
-                  this.damageEnemy(other, other === e ? p.dmg : p.dmg * 0.65, p.isCrit, other !== e);
+                  this.damageEnemy(other, other === e ? p.dmg : p.dmg * 0.65, p.isCrit, other !== e, p.kind);
                 }
               }
             } else {
-              this.spawnParticle('spark', p.x, p.y, -70, -70, 4, 0.18, p.color);
-              this.damageEnemy(e, p.dmg, p.isCrit, false);
+              // Directional impact sparks!
+              for (let s = 0; s < 3; s++) {
+                this.spawnParticle('spark', p.x, p.y, -40 - Math.random() * 90, -50 - Math.random() * 80, 3.6, 0.18, p.color);
+              }
+              this.damageEnemy(e, p.dmg, p.isCrit, false, p.kind);
             }
             break;
           }
@@ -1223,8 +1380,8 @@ export class ConvoyBattleEngine {
         pt.active = false;
         continue;
       }
-      if (pt.kind === 'debris') {
-        pt.vy += 460 * dt;
+      if (pt.kind === 'debris' || pt.kind === 'casing') {
+        pt.vy += 490 * dt;
       }
       pt.x += pt.vx * dt;
       pt.y += pt.vy * dt;
@@ -1241,13 +1398,14 @@ export class ConvoyBattleEngine {
         continue;
       }
       t.y += t.vy * dt;
+      t.vy *= Math.max(0, 1 - dt * 2.2);
     }
   }
 
   private updateOrbs(dt: number): void {
     for (const o of this.orbs) {
       if (!o.active) continue;
-      o.t += dt * 1.9;
+      o.t += dt * 2.0;
       if (o.t >= 1) {
         o.active = false;
         this.cb.onScrapEarned(o.amount);
@@ -1311,7 +1469,28 @@ export class ConvoyBattleEngine {
     pt.maxLife = maxLife;
     pt.color = color;
     pt.rot = Math.random() * Math.PI * 2;
-    pt.vrot = (Math.random() - 0.5) * 10;
+    pt.vrot = (Math.random() - 0.5) * 14;
+  }
+
+  private spawnShellCasing(x: number, y: number): void {
+    this.spawnParticle('casing', x, y, -70 - Math.random() * 55, -80 - Math.random() * 65, 3.2, 0.55, '#FCD34D');
+  }
+
+  private spawnShockRing(x: number, y: number, maxRadius: number, color: string): void {
+    const pt = this.particles.find((slot) => !slot.active);
+    if (!pt) return;
+    pt.active = true;
+    pt.kind = 'shockring';
+    pt.x = x;
+    pt.y = y;
+    pt.vx = 0;
+    pt.vy = 0;
+    pt.size = maxRadius;
+    pt.life = 0.28;
+    pt.maxLife = 0.28;
+    pt.color = color;
+    pt.rot = 0;
+    pt.vrot = 0;
   }
 
   private spawnExplosion(x: number, y: number, scale: number): void {
@@ -1323,12 +1502,12 @@ export class ConvoyBattleEngine {
     pt.y = y;
     pt.vx = -25;
     pt.vy = -8;
-    pt.size = 64 * scale;
-    pt.life = 0.34;
-    pt.maxLife = 0.34;
+    pt.size = 66 * scale;
+    pt.life = 0.36;
+    pt.maxLife = 0.36;
     pt.color = '#FF8C1A';
     pt.rot = Math.random() * Math.PI * 2;
-    pt.vrot = 1.5;
+    pt.vrot = 1.8;
   }
 
   private spawnBeam(x1: number, y1: number, x2: number, y2: number, color: string): void {
@@ -1342,9 +1521,9 @@ export class ConvoyBattleEngine {
     pt.y2 = y2;
     pt.vx = 0;
     pt.vy = 0;
-    pt.size = 6;
-    pt.life = 0.16;
-    pt.maxLife = 0.16;
+    pt.size = 7;
+    pt.life = 0.18;
+    pt.maxLife = 0.18;
     pt.color = color;
     pt.rot = 0;
     pt.vrot = 0;
@@ -1356,12 +1535,12 @@ export class ConvoyBattleEngine {
     t.active = true;
     t.x = x;
     t.y = y;
-    t.vy = -42;
+    t.vy = -52;
     t.text = text;
     t.color = color;
     t.scale = scale;
-    t.life = 0.85;
-    t.maxLife = 0.85;
+    t.life = 0.88;
+    t.maxLife = 0.88;
   }
 
   private spawnScrapOrb(x: number, y: number, amount: number): void {
@@ -1381,7 +1560,7 @@ export class ConvoyBattleEngine {
 
   private addShake(mag: number): void {
     if (!this.state.settings.screenShake) return;
-    this.shakeMag = Math.min(12, Math.max(this.shakeMag, mag));
+    this.shakeMag = Math.min(13, Math.max(this.shakeMag, mag));
   }
 
   // ============== 60 FPS RENDERER ==============
@@ -1390,28 +1569,21 @@ export class ConvoyBattleEngine {
     const ctx = this.ctx;
     ctx.save();
 
+    // Camera zoom-punch & shake around battlefield center
+    if (this.camZoom !== 1.0) {
+      ctx.translate(this.width * 0.5, this.height * 0.6);
+      ctx.scale(this.camZoom, this.camZoom);
+      ctx.translate(-this.width * 0.5, -this.height * 0.6);
+    }
     if (this.shakeMag > 0.2) {
-      const sx = (Math.random() - 0.5) * this.shakeMag;
-      const sy = (Math.random() - 0.5) * this.shakeMag;
-      ctx.translate(sx, sy);
+      ctx.translate((Math.random() - 0.5) * this.shakeMag, (Math.random() - 0.5) * this.shakeMag);
     }
 
-    // 1. Parallax Sky & Biome Backdrop
     this.renderParallaxBackground(ctx);
-
-    // 2. Dust & Smoke behind vehicles
     this.renderParticles(ctx, false);
-
-    // 3. Coupled Armored Convoy Fleet + Rotating Turrets + Repair Drones + Shield Dome
     this.renderConvoy(ctx);
-
-    // 4. Rogue Mechanical Raiders & Colossal Chase Bosses
     this.renderEnemies(ctx);
-
-    // 5. Supply Air-Drop Cargo Drone overhead
     this.renderSupplyDrone(ctx);
-
-    // 6. Projectiles, Beams, Explosions & EMP Shockwave
     this.renderProjectiles(ctx);
     this.renderParticles(ctx, true);
 
@@ -1428,19 +1600,11 @@ export class ConvoyBattleEngine {
       ctx.restore();
     }
 
-    // 7. Arcing Scrap Orbs to top-left HUD
     this.renderOrbs(ctx);
-
-    // 8. Floating Combat Numbers
     this.renderTexts(ctx);
 
-    // 9. Nitro speed lines & Boss Warning Strobes
-    if (this.nitroTimer > 0) {
-      this.renderNitroSpeedLines(ctx);
-    }
-    if (this.bossWarningTimer > 0) {
-      this.renderBossWarningStrobe(ctx);
-    }
+    if (this.nitroTimer > 0) this.renderNitroSpeedLines(ctx);
+    if (this.bossWarningTimer > 0) this.renderBossWarningStrobe(ctx);
     if (this.screenFlash > 0) {
       ctx.fillStyle = `rgba(255, 224, 150, ${this.screenFlash * 0.35})`;
       ctx.fillRect(0, 0, this.width, this.height);
@@ -1476,7 +1640,6 @@ export class ConvoyBattleEngine {
       ctx.fillRect(0, 0, this.width, skyH);
     }
 
-    // Midground Canyon Mesas (shown vividly in Canyon, subtly silhouetted in Volcanic)
     const mesasImg = sprites.get('bg_canyon_mesas');
     if (mesasImg && mesasImg.naturalWidth > 0 && (biome.id === 'canyon' || biome.id === 'volcanic')) {
       const mh = Math.floor(this.height * 0.56);
@@ -1490,7 +1653,6 @@ export class ConvoyBattleEngine {
       ctx.restore();
     }
 
-    // Foreground Armored Highway Road
     const roadImg = sprites.get('bg_canyon_highway');
     const roadDrawH = Math.floor(this.height * 0.44);
     const roadTop = this.height - roadDrawH;
@@ -1505,17 +1667,31 @@ export class ConvoyBattleEngine {
       ctx.fillRect(0, this.roadY - 26, this.width, this.height - this.roadY + 26);
     }
 
-    // Subtle dark-mode night tint for Night Ops theme (keeps daytime sprites super crisp!)
     if (this.state.settings.theme === 'dark') {
-      ctx.fillStyle = 'rgba(12, 22, 38, 0.24)';
+      ctx.fillStyle = 'rgba(10, 18, 34, 0.22)';
       ctx.fillRect(0, 0, this.width, this.height);
     }
+  }
+
+  private drawSpinningWheelRim(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, angle: number): void {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(angle);
+    ctx.strokeStyle = 'rgba(255, 224, 150, 0.55)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(-r, 0);
+    ctx.lineTo(r, 0);
+    ctx.moveTo(0, -r);
+    ctx.lineTo(0, r);
+    ctx.stroke();
+    ctx.restore();
   }
 
   private renderConvoy(ctx: CanvasRenderingContext2D): void {
     const nitroOn = this.nitroTimer > 0;
 
-    // 1. Draw steel hitch couplers between adjacent war cars
+    // Steel hitch couplers
     ctx.strokeStyle = '#334155';
     ctx.lineWidth = 4;
     for (let i = 0; i < this.carSlots.length - 1; i++) {
@@ -1527,34 +1703,36 @@ export class ConvoyBattleEngine {
       ctx.stroke();
     }
 
-    // 2. Draw each convoy car back-to-front so Flagship Rig overlaps front cleanly
     for (let i = this.carSlots.length - 1; i >= 0; i--) {
       const slot = this.carSlots[i];
       const unitState = this.state.units[slot.id];
-      const vTier = slot.id === 'rig' ? Math.min(3, Math.max(getVisualTier(unitState.level), this.state.chassisTier)) : getVisualTier(unitState.level);
-      const bounce = Math.sin(this.animTime * (nitroOn ? 24 : 15) + i * 1.3) * (nitroOn ? 2.4 : 1.3);
-      const drawY = slot.y + bounce;
+      const vTier =
+        slot.id === 'rig'
+          ? Math.min(3, Math.max(getVisualTier(unitState.level), this.state.chassisTier))
+          : getVisualTier(unitState.level);
+      const bounce = Math.sin(this.animTime * (nitroOn ? 25 : 15) + i * 1.3) * (nitroOn ? 2.6 : 1.4);
+      // Elastic drop-in tween for newly coupled war cars!
+      const dropOffset = slot.dropTween > 0 ? -Math.abs(Math.sin(slot.dropTween * Math.PI * 1.5)) * 42 * slot.dropTween : 0;
+      const drawY = slot.y + bounce + dropOffset;
 
       // Ground contact shadow
-      ctx.fillStyle = 'rgba(15, 18, 24, 0.38)';
+      ctx.fillStyle = 'rgba(12, 16, 22, 0.40)';
       ctx.beginPath();
       ctx.ellipse(slot.x, this.roadY + 2, slot.width * 0.46, 5.5, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Nitro jet flame shooting from rear of Flagship Rig & rear-most car!
+      // Nitro afterburner jet flame
       if (nitroOn && (i === 0 || i === this.carSlots.length - 1)) {
         const nitroImg = sprites.get('vfx_nitro');
         if (nitroImg) {
           ctx.save();
           ctx.globalCompositeOperation = 'lighter';
-          const flW = 54 + Math.sin(this.animTime * 45 + i) * 10;
-          const flH = 32;
-          ctx.drawImage(nitroImg, slot.x - slot.width * 0.5 - flW + 10, drawY - slot.height * 0.52, flW, flH);
+          const flW = 58 + Math.sin(this.animTime * 48 + i) * 12;
+          ctx.drawImage(nitroImg, slot.x - slot.width * 0.5 - flW + 10, drawY - slot.height * 0.54, flW, 34);
           ctx.restore();
         }
       }
 
-      // Vehicle hull sprite
       const hullKey: SpriteKey =
         slot.id === 'rig'
           ? vTier >= 3
@@ -1565,17 +1743,32 @@ export class ConvoyBattleEngine {
           : (`car_${slot.id}` as SpriteKey);
 
       const hullImg = sprites.get(hullKey);
+      ctx.save();
+      ctx.translate(slot.x, drawY);
+      if (Math.abs(slot.pitchSpring) > 0.002) ctx.rotate(slot.pitchSpring);
       if (hullImg && hullImg.naturalWidth > 0) {
-        ctx.drawImage(hullImg, slot.x - slot.width * 0.5, drawY - slot.height, slot.width, slot.height);
+        ctx.drawImage(hullImg, -slot.width * 0.5, -slot.height, slot.width, slot.height);
       }
 
-      // Visual Tier 2 / Tier 3 upgrade trim badges on modular war cars
+      // Animated spinning wheel spoke highlights!
+      const wheelY = -slot.height * 0.19;
+      const wr = Math.max(4, slot.height * 0.11);
+      if (slot.id === 'rig') {
+        this.drawSpinningWheelRim(ctx, -slot.width * 0.28, wheelY, wr, this.wheelPhase);
+        this.drawSpinningWheelRim(ctx, slot.width * 0.26, wheelY, wr, this.wheelPhase + 0.8);
+      } else {
+        this.drawSpinningWheelRim(ctx, -slot.width * 0.26, wheelY, wr, this.wheelPhase + i);
+        this.drawSpinningWheelRim(ctx, slot.width * 0.18, wheelY, wr, this.wheelPhase + i + 0.7);
+      }
+
+      // Visual Tier 2 / Tier 3 trim badges
       if (slot.id !== 'rig' && vTier >= 2) {
         ctx.fillStyle = vTier === 3 ? '#22D3EE' : '#F59E0B';
-        ctx.fillRect(slot.x - slot.width * 0.30, drawY - slot.height * 0.45, slot.width * 0.60, 3);
+        ctx.fillRect(-slot.width * 0.28, -slot.height * 0.45, slot.width * 0.56, 3);
       }
+      ctx.restore();
 
-      // Rotating Turret Sprite mounted on roof
+      // Rotating roof turret sprite
       const turretKey: SpriteKey | null =
         slot.id === 'rig'
           ? 'turret_autocannon'
@@ -1601,12 +1794,11 @@ export class ConvoyBattleEngine {
           ctx.rotate(clampedAngle);
           ctx.drawImage(tImg, -tw * 0.36 - slot.recoil, -th * 0.62, tw, th);
 
-          // Muzzle Flash Burst!
           if (slot.muzzleTimer > 0) {
             const muz = sprites.get('vfx_muzzle');
             if (muz) {
               ctx.globalCompositeOperation = 'lighter';
-              ctx.drawImage(muz, tw * 0.56 - slot.recoil, -15, 32, 26);
+              ctx.drawImage(muz, tw * 0.56 - slot.recoil, -16, 36, 28);
             }
           }
           ctx.restore();
@@ -1614,21 +1806,18 @@ export class ConvoyBattleEngine {
       }
     }
 
-    // 3. Orbiting Repair Drone(s) if Repair Drone Bay unlocked
+    // Orbiting Repair Drone
     const repairSlot = this.carSlots.find((s) => s.id === 'repair');
     if (repairSlot) {
       const droneImg = sprites.get('repair_drone');
       const dx = repairSlot.x + Math.cos(this.repairDronePhase) * 34;
       const dy = this.roadY - 72 + Math.sin(this.repairDronePhase * 1.7) * 9;
-      if (droneImg) {
-        ctx.drawImage(droneImg, dx - 22, dy - 15, 44, 30);
-      }
-      // Subtle green welding beam onto lead rig
+      if (droneImg) ctx.drawImage(droneImg, dx - 22, dy - 15, 44, 30);
       const lead = this.carSlots[0];
       if (lead && Math.sin(this.animTime * 9) > 0) {
         ctx.save();
-        ctx.strokeStyle = 'rgba(74, 222, 128, 0.75)';
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = 'rgba(74, 222, 128, 0.8)';
+        ctx.lineWidth = 2.2;
         ctx.beginPath();
         ctx.moveTo(dx + 8, dy + 6);
         ctx.lineTo(lead.x, this.roadY - 26);
@@ -1637,15 +1826,15 @@ export class ConvoyBattleEngine {
       }
     }
 
-    // 4. Translucent Cyan Hex-Shield Dome over Flagship when Shield > 0
+    // Cyan Hex-Shield Dome (pulses brightly when absorbing hits!)
     if (this.shield > 0 && this.carSlots[0]) {
       const lead = this.carSlots[0];
       const shieldImg = sprites.get('vfx_shield');
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = 0.55 + Math.sin(this.animTime * 5) * 0.12;
+      ctx.globalAlpha = Math.min(0.95, 0.52 + Math.sin(this.animTime * 5) * 0.1 + this.shieldHitPulse * 0.38);
       if (shieldImg) {
-        ctx.drawImage(shieldImg, lead.x - 16, this.roadY - 82, 86, 94);
+        ctx.drawImage(shieldImg, lead.x - 16, this.roadY - 84, 88, 96);
       }
       ctx.restore();
     }
@@ -1658,47 +1847,104 @@ export class ConvoyBattleEngine {
       const img = sprites.get(spriteKey);
 
       // Ground shadow
-      ctx.fillStyle = 'rgba(15, 18, 24, 0.34)';
+      ctx.fillStyle = 'rgba(12, 16, 22, 0.36)';
       ctx.beginPath();
       ctx.ellipse(e.x, this.roadY + 3, e.width * 0.42, e.isAir ? 4 : 6, 0, 0, Math.PI * 2);
       ctx.fill();
 
+      // Elastic squash-and-stretch hit punch tween!
+      const sxScale = 1 - e.hitSquash * 0.075;
+      const syScale = 1 + e.hitSquash * 0.065;
+
       ctx.save();
       ctx.translate(e.x, e.y);
-      if (e.fromRear) ctx.scale(-1, 1);
+      ctx.scale((e.fromRear ? -1 : 1) * sxScale, syScale);
 
-      if (img && img.naturalWidth > 0) {
-        ctx.drawImage(img, -e.width * 0.5, -e.height, e.width, e.height);
-        if (e.hitFlash > 0) {
-          const white = sprites.getWhiteFlash(spriteKey);
-          if (white) {
-            ctx.globalAlpha = 0.72;
-            ctx.drawImage(white, -e.width * 0.5, -e.height, e.width, e.height);
-          }
-        }
-      }
-      ctx.restore();
-
-      // EMP Stun electric ring around stunned enemy
-      if (e.stunTimer > 0) {
+      // Elite golden aura ring
+      if (e.isElite) {
         ctx.save();
-        ctx.strokeStyle = '#22D3EE';
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = 'rgba(251, 191, 36, 0.78)';
+        ctx.lineWidth = 2.5;
         ctx.beginPath();
-        ctx.arc(e.x, e.y - e.height * 0.5, e.width * 0.42, 0, Math.PI * 2);
+        ctx.ellipse(0, -e.height * 0.5, e.width * 0.54, e.height * 0.56, 0, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       }
 
-      // Crisp HP bar above non-boss enemies
-      if (!e.isBoss && e.hp < e.maxHp) {
-        const bw = Math.max(36, e.width * 0.65);
+      if (img && img.naturalWidth > 0) {
+        ctx.drawImage(img, -e.width * 0.5, -e.height, e.width, e.height);
+        // CRISP ADDITIVE AMBER IMPACT GLOW (Zero washed-out gray overlay!)
+        if (e.hitFlash > 0) {
+          const amber = sprites.getAmberFlash(spriteKey);
+          if (amber) {
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            ctx.globalAlpha = 0.36;
+            ctx.drawImage(amber, -e.width * 0.5, -e.height, e.width, e.height);
+            ctx.restore();
+          }
+        }
+      }
+
+      // Spinning wheel rim on ground enemies
+      if (!e.isAir && e.type !== 'mech' && !e.isBoss) {
+        this.drawSpinningWheelRim(ctx, -e.width * 0.22, -e.height * 0.2, 4.5, e.wheelAngle);
+        this.drawSpinningWheelRim(ctx, e.width * 0.22, -e.height * 0.2, 4.5, e.wheelAngle + 0.9);
+      }
+      ctx.restore();
+
+      // Boss Telegraphed Siege Cannon Targeting Laser & Charge Orb!
+      if (e.isBoss && e.siegeTelegraph > 0) {
+        const pulse = 0.55 + 0.45 * Math.sin(this.animTime * 28);
+        const mx = e.x - e.width * 0.42;
+        const my = e.y - e.height * 0.55;
+        const lead = this.carSlots[0];
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        // Red targeting beam
+        if (lead) {
+          ctx.strokeStyle = `rgba(239, 68, 68, ${0.45 + pulse * 0.45})`;
+          ctx.lineWidth = 3 + pulse * 3;
+          ctx.setLineDash([8, 6]);
+          ctx.beginPath();
+          ctx.moveTo(mx, my);
+          ctx.lineTo(lead.x, this.roadY - 26);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+        // Glowing charge orb at boss barrel
+        const rad = 12 + (1.55 - e.siegeTelegraph) * 10;
+        const g = ctx.createRadialGradient(mx, my, 2, mx, my, rad);
+        g.addColorStop(0, '#FEF08A');
+        g.addColorStop(0.5, '#F97316');
+        g.addColorStop(1, 'rgba(239,68,68,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(mx, my, rad, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // EMP Stun ring
+      if (e.stunTimer > 0) {
+        ctx.save();
+        ctx.strokeStyle = '#22D3EE';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(e.x, e.y - e.height * 0.5, e.width * 0.44, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Non-boss HP bar
+      if (!e.isBoss && (e.hp < e.maxHp || e.isElite)) {
+        const bw = Math.max(40, e.width * 0.68);
         const bx = e.x - bw * 0.5;
-        const by = e.y - e.height - 9;
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-        ctx.fillRect(bx - 1, by - 1, bw + 2, 6);
-        ctx.fillStyle = '#EF4444';
-        ctx.fillRect(bx, by, bw * Math.max(0, e.hp / e.maxHp), 4);
+        const by = e.y - e.height - 10;
+        ctx.fillStyle = 'rgba(12, 18, 28, 0.9)';
+        ctx.fillRect(bx - 1, by - 1, bw + 2, 7);
+        ctx.fillStyle = e.isElite ? '#F59E0B' : '#EF4444';
+        ctx.fillRect(bx, by, bw * Math.max(0, e.hp / e.maxHp), 5);
       }
     }
   }
@@ -1708,30 +1954,25 @@ export class ConvoyBattleEngine {
     const x = this.supplyDrone.x;
     const y = this.supplyDrone.y + Math.sin(this.supplyDrone.bob) * 6;
     const img = sprites.get('supply_drone');
-
-    // Pulsing golden tap beacon ring
     const pulse = 1 + Math.sin(this.animTime * 8) * 0.14;
     ctx.save();
-    ctx.strokeStyle = 'rgba(251, 191, 36, 0.85)';
-    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.9)';
+    ctx.lineWidth = 2.8;
     ctx.beginPath();
-    ctx.arc(x, y, 36 * pulse, 0, Math.PI * 2);
+    ctx.arc(x, y, 38 * pulse, 0, Math.PI * 2);
     ctx.stroke();
 
-    if (img) {
-      ctx.drawImage(img, x - 36, y - 24, 72, 48);
-    }
+    if (img) ctx.drawImage(img, x - 38, y - 25, 76, 50);
 
-    // Crisp "TAP!" callout badge
     ctx.fillStyle = '#F59E0B';
-    ctx.fillRect(x - 28, y - 40, 56, 15);
-    ctx.strokeStyle = '#1E293B';
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(x - 28, y - 40, 56, 15);
+    ctx.fillRect(x - 32, y - 43, 64, 17);
+    ctx.strokeStyle = '#0F172A';
+    ctx.lineWidth = 1.8;
+    ctx.strokeRect(x - 32, y - 43, 64, 17);
     ctx.fillStyle = '#0F172A';
-    ctx.font = 'bold 10px system-ui, sans-serif';
+    ctx.font = '900 11px system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('SUPPLY!', x, y - 29);
+    ctx.fillText('SUPPLY!', x, y - 31);
     ctx.restore();
   }
 
@@ -1745,21 +1986,28 @@ export class ConvoyBattleEngine {
       ctx.rotate(ang);
       if (p.kind === 'missile') {
         ctx.fillStyle = '#F8FAFC';
-        ctx.fillRect(-7, -2.5, 14, 5);
+        ctx.fillRect(-8, -2.8, 16, 5.6);
         ctx.fillStyle = '#EF4444';
-        ctx.fillRect(4, -2.5, 4, 5);
+        ctx.fillRect(5, -2.8, 4.5, 5.6);
         ctx.fillStyle = '#F97316';
         ctx.beginPath();
-        ctx.arc(-8, 0, 3.2, 0, Math.PI * 2);
+        ctx.arc(-9, 0, 3.8, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.kind === 'boss_siege') {
+        ctx.fillStyle = '#FEF08A';
+        ctx.shadowColor = '#EF4444';
+        ctx.shadowBlur = 10;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 10, 5.5, 0, 0, Math.PI * 2);
         ctx.fill();
       } else if (p.kind === 'rail') {
         ctx.fillStyle = p.color;
         ctx.shadowColor = p.color;
-        ctx.shadowBlur = 8;
-        ctx.fillRect(-10, -2.5, 20, 5);
+        ctx.shadowBlur = 9;
+        ctx.fillRect(-12, -2.6, 24, 5.2);
       } else {
         ctx.fillStyle = p.color;
-        ctx.fillRect(-7, -1.8, 14, 3.6);
+        ctx.fillRect(-9, -1.9, 18, 3.8);
       }
       ctx.restore();
     }
@@ -1771,19 +2019,36 @@ export class ConvoyBattleEngine {
     ctx.save();
     for (const pt of this.particles) {
       if (!pt.active) continue;
-      const isFg = pt.kind === 'explosion' || pt.kind === 'spark' || pt.kind === 'debris' || pt.kind === 'beam';
+      const isFg =
+        pt.kind === 'explosion' ||
+        pt.kind === 'spark' ||
+        pt.kind === 'debris' ||
+        pt.kind === 'beam' ||
+        pt.kind === 'shockring' ||
+        pt.kind === 'casing';
       if (isFg !== foreground) continue;
 
       const alpha = Math.max(0, pt.life / pt.maxLife);
       ctx.globalAlpha = alpha;
 
       if (pt.kind === 'explosion' && expImg) {
-        const s = pt.size * (1.25 - alpha * 0.45);
+        const s = pt.size * (1.28 - alpha * 0.45);
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
         ctx.translate(pt.x, pt.y);
         ctx.rotate(pt.rot);
         ctx.drawImage(expImg, -s * 0.5, -s * 0.5, s, s);
+        ctx.restore();
+      } else if (pt.kind === 'shockring') {
+        const progress = 1 - alpha;
+        const r = Math.max(4, pt.size * progress);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.strokeStyle = pt.color;
+        ctx.lineWidth = Math.max(1.5, 5.5 * alpha);
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
+        ctx.stroke();
         ctx.restore();
       } else if (pt.kind === 'beam') {
         ctx.save();
@@ -1795,13 +2060,20 @@ export class ConvoyBattleEngine {
         ctx.lineTo(pt.x2, pt.y2);
         ctx.stroke();
         ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = Math.max(1.5, pt.size * 0.35 * alpha);
+        ctx.lineWidth = Math.max(1.8, pt.size * 0.36 * alpha);
         ctx.stroke();
+        ctx.restore();
+      } else if (pt.kind === 'casing') {
+        ctx.save();
+        ctx.translate(pt.x, pt.y);
+        ctx.rotate(pt.rot);
+        ctx.fillStyle = pt.color;
+        ctx.fillRect(-3, -1.3, 6, 2.6);
         ctx.restore();
       } else {
         ctx.fillStyle = pt.color;
         ctx.beginPath();
-        ctx.arc(pt.x, pt.y, pt.size * (pt.kind === 'dust' ? 1.4 - alpha * 0.5 : alpha), 0, Math.PI * 2);
+        ctx.arc(pt.x, pt.y, pt.size * (pt.kind === 'dust' ? 1.45 - alpha * 0.5 : alpha), 0, Math.PI * 2);
         ctx.fill();
       }
     }
@@ -1809,7 +2081,7 @@ export class ConvoyBattleEngine {
   }
 
   private renderOrbs(ctx: CanvasRenderingContext2D): void {
-    const targetX = 52;
+    const targetX = 54;
     const targetY = 24;
     ctx.save();
     for (const o of this.orbs) {
@@ -1820,9 +2092,9 @@ export class ConvoyBattleEngine {
       const y = inv * inv * o.startY + 2 * inv * t * o.ctrlY + t * t * targetY;
       ctx.fillStyle = '#F59E0B';
       ctx.strokeStyle = '#FEF3C7';
-      ctx.lineWidth = 1.5;
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.arc(x, y, 5.2, 0, Math.PI * 2);
+      ctx.arc(x, y, 5.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     }
@@ -1834,12 +2106,13 @@ export class ConvoyBattleEngine {
     ctx.textAlign = 'center';
     for (const t of this.texts) {
       if (!t.active) continue;
-      const alpha = Math.min(1, (t.life / t.maxLife) * 1.6);
+      const alpha = Math.min(1, (t.life / t.maxLife) * 1.7);
+      const pop = t.life > t.maxLife * 0.8 ? 1.18 : 1.0;
       ctx.globalAlpha = alpha;
-      const px = Math.round(13 * t.scale);
+      const px = Math.round(14 * t.scale * pop);
       ctx.font = `900 ${px}px system-ui, -apple-system, sans-serif`;
-      ctx.lineWidth = 3.2;
-      ctx.strokeStyle = 'rgba(15, 23, 42, 0.92)';
+      ctx.lineWidth = 3.6;
+      ctx.strokeStyle = 'rgba(12, 18, 28, 0.94)';
       ctx.strokeText(t.text, t.x, t.y);
       ctx.fillStyle = t.color;
       ctx.fillText(t.text, t.x, t.y);
@@ -1849,14 +2122,14 @@ export class ConvoyBattleEngine {
 
   private renderNitroSpeedLines(ctx: CanvasRenderingContext2D): void {
     ctx.save();
-    ctx.strokeStyle = 'rgba(255, 196, 86, 0.45)';
-    ctx.lineWidth = 2;
-    for (let i = 0; i < 8; i++) {
-      const y = ((i * 53 + this.animTime * 90) % (this.height - 40)) + 20;
-      const x = this.width - (((this.animTime * 920 + i * 130) % (this.width + 140)));
+    ctx.strokeStyle = 'rgba(255, 200, 92, 0.5)';
+    ctx.lineWidth = 2.2;
+    for (let i = 0; i < 9; i++) {
+      const y = ((i * 49 + this.animTime * 95) % (this.height - 40)) + 20;
+      const x = this.width - ((this.animTime * 960 + i * 130) % (this.width + 140));
       ctx.beginPath();
       ctx.moveTo(x, y);
-      ctx.lineTo(x + 74, y);
+      ctx.lineTo(x + 82, y);
       ctx.stroke();
     }
     ctx.restore();
@@ -1867,17 +2140,16 @@ export class ConvoyBattleEngine {
     ctx.save();
     ctx.fillStyle = `rgba(220, 38, 38, ${0.14 + pulse * 0.16})`;
     ctx.fillRect(0, 0, this.width, this.height);
-    // Hazard warning banner across center
     const by = this.height * 0.42;
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.90)';
-    ctx.fillRect(0, by - 24, this.width, 48);
+    ctx.fillStyle = 'rgba(12, 18, 28, 0.92)';
+    ctx.fillRect(0, by - 26, this.width, 52);
     ctx.fillStyle = '#F59E0B';
-    ctx.fillRect(0, by - 24, this.width, 4);
-    ctx.fillRect(0, by + 20, this.width, 4);
+    ctx.fillRect(0, by - 26, this.width, 4);
+    ctx.fillRect(0, by + 22, this.width, 4);
     ctx.fillStyle = '#FEF08A';
     ctx.font = '900 18px system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('⚠ COLOSSAL CHASE BOSS DETECTED ⚠', this.width * 0.5, by + 6);
+    ctx.fillText('⚠ COLOSSAL CHASE BOSS DETECTED ⚠', this.width * 0.5, by + 7);
     ctx.restore();
   }
 }
