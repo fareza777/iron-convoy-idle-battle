@@ -6,6 +6,13 @@
     "pivotX": 0.0,
     "pivotY": 0.0
   },
+  "bg_dustbowl_sky": {
+    "file": "bg_dustbowl_sky.png",
+    "width": 1600,
+    "height": 576,
+    "pivotX": 0.0,
+    "pivotY": 0.0
+  },
   "bg_canyon_mesas": {
     "file": "bg_canyon_mesas.png",
     "width": 1600,
@@ -41,16 +48,37 @@
     "pivotX": 0.0,
     "pivotY": 0.0
   },
+  "bg_tundra_sky": {
+    "file": "bg_tundra_sky.png",
+    "width": 1600,
+    "height": 420,
+    "pivotX": 0.0,
+    "pivotY": 0.0
+  },
+  "bg_neon_sky": {
+    "file": "bg_neon_sky.png",
+    "width": 1600,
+    "height": 420,
+    "pivotX": 0.0,
+    "pivotY": 0.0
+  },
+  "bg_stratosphere_sky": {
+    "file": "bg_stratosphere_sky.png",
+    "width": 1600,
+    "height": 420,
+    "pivotX": 0.0,
+    "pivotY": 0.0
+  },
   "car_gatling": {
     "file": "car_gatling.png",
     "width": 320,
-    "height": 168,
+    "height": 167,
     "pivotX": 0.5,
     "pivotY": 1.0
   },
   "car_missile": {
     "file": "car_missile.png",
-    "width": 304,
+    "width": 305,
     "height": 220,
     "pivotX": 0.5,
     "pivotY": 1.0
@@ -72,7 +100,7 @@
   "car_railgun": {
     "file": "car_railgun.png",
     "width": 320,
-    "height": 146,
+    "height": 145,
     "pivotX": 0.5,
     "pivotY": 1.0
   },
@@ -114,14 +142,14 @@
   "enemy_drone": {
     "file": "enemy_drone.png",
     "width": 260,
-    "height": 139,
+    "height": 138,
     "pivotX": 0.5,
     "pivotY": 0.5
   },
   "supply_drone": {
     "file": "supply_drone.png",
     "width": 260,
-    "height": 156,
+    "height": 155,
     "pivotX": 0.5,
     "pivotY": 0.5
   },
@@ -246,51 +274,149 @@
   },
   "rig_t1": {
     "file": "rig_t1.png",
-    "width": 359,
-    "height": 217,
+    "width": 360,
+    "height": 222,
     "pivotX": 0.5,
     "pivotY": 1.0
   },
   "rig_t2": {
     "file": "rig_t2.png",
     "width": 380,
-    "height": 198,
+    "height": 202,
     "pivotX": 0.5,
     "pivotY": 1.0
   },
   "rig_t3": {
     "file": "rig_t3.png",
     "width": 410,
-    "height": 193,
+    "height": 197,
+    "pivotX": 0.5,
+    "pivotY": 1.0
+  },
+  "car_flamer": {
+    "file": "car_flamer.png",
+    "width": 320,
+    "height": 204,
+    "pivotX": 0.5,
+    "pivotY": 1.0
+  },
+  "car_flak": {
+    "file": "car_flak.png",
+    "width": 277,
+    "height": 220,
+    "pivotX": 0.5,
+    "pivotY": 1.0
+  },
+  "car_mortar": {
+    "file": "car_mortar.png",
+    "width": 298,
+    "height": 225,
+    "pivotX": 0.5,
+    "pivotY": 1.0
+  },
+  "car_tesla": {
+    "file": "car_tesla.png",
+    "width": 266,
+    "height": 240,
+    "pivotX": 0.5,
+    "pivotY": 1.0
+  },
+  "car_cryo": {
+    "file": "car_cryo.png",
+    "width": 306,
+    "height": 220,
+    "pivotX": 0.5,
+    "pivotY": 1.0
+  },
+  "car_orbital": {
+    "file": "car_orbital.png",
+    "width": 308,
+    "height": 240,
     "pivotX": 0.5,
     "pivotY": 1.0
   },
   "enemy_buggy": {
     "file": "enemy_buggy.png",
     "width": 240,
-    "height": 155,
+    "height": 166,
     "pivotX": 0.5,
     "pivotY": 1.0
   },
   "enemy_rammer": {
     "file": "enemy_rammer.png",
-    "width": 249,
+    "width": 250,
     "height": 131,
     "pivotX": 0.5,
     "pivotY": 1.0
   },
   "enemy_artillery": {
     "file": "enemy_artillery.png",
-    "width": 244,
-    "height": 199,
+    "width": 242,
+    "height": 200,
     "pivotX": 0.5,
     "pivotY": 1.0
   },
   "enemy_mech": {
     "file": "enemy_mech.png",
-    "width": 228,
+    "width": 227,
     "height": 260,
     "pivotX": 0.5,
     "pivotY": 1.0
+  },
+  "enemy_trike": {
+    "file": "enemy_trike.png",
+    "width": 230,
+    "height": 140,
+    "pivotX": 0.5,
+    "pivotY": 1.0
+  },
+  "enemy_apc": {
+    "file": "enemy_apc.png",
+    "width": 290,
+    "height": 172,
+    "pivotX": 0.5,
+    "pivotY": 1.0
+  },
+  "enemy_jammer": {
+    "file": "enemy_jammer.png",
+    "width": 250,
+    "height": 113,
+    "pivotX": 0.5,
+    "pivotY": 0.5
+  },
+  "enemy_tank": {
+    "file": "enemy_tank.png",
+    "width": 310,
+    "height": 165,
+    "pivotX": 0.5,
+    "pivotY": 1.0
+  },
+  "enemy_gunship": {
+    "file": "enemy_gunship.png",
+    "width": 290,
+    "height": 112,
+    "pivotX": 0.5,
+    "pivotY": 0.5
+  },
+  "boss_train": {
+    "file": "boss_train.png",
+    "width": 410,
+    "height": 240,
+    "pivotX": 0.5,
+    "pivotY": 1.0
+  },
+  "boss_behemoth": {
+    "file": "boss_behemoth.png",
+    "width": 351,
+    "height": 290,
+    "pivotX": 0.5,
+    "pivotY": 1.0
+  },
+  "boss_omega": {
+    "file": "boss_omega.png",
+    "width": 480,
+    "height": 227,
+    "pivotX": 0.5,
+    "pivotY": 0.5
   }
 }

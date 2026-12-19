@@ -33,6 +33,10 @@ function mergeWithDefault(raw: Partial<SaveState>): SaveState {
     daily: { ...def.daily, ...(raw.daily || {}) },
     stats: { ...def.stats, ...(raw.stats || {}) },
     settings: { ...def.settings, ...(raw.settings || {}) },
+    equippedUltimates:
+      Array.isArray(raw.equippedUltimates) && raw.equippedUltimates.length === 3
+        ? raw.equippedUltimates
+        : def.equippedUltimates,
     unlockedBiomes: Array.isArray(raw.unlockedBiomes) && raw.unlockedBiomes.length > 0 ? raw.unlockedBiomes : def.unlockedBiomes,
     discoveredEnemies: Array.isArray(raw.discoveredEnemies) && raw.discoveredEnemies.length > 0 ? raw.discoveredEnemies : def.discoveredEnemies,
     activeContracts: Array.isArray(raw.activeContracts) && raw.activeContracts.length > 0 ? raw.activeContracts : def.activeContracts,

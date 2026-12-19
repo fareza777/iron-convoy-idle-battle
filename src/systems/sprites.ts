@@ -3,30 +3,48 @@ export type SpriteKey =
   | 'bg_canyon_mesas'
   | 'bg_canyon_highway'
   | 'bg_coastal_sky'
+  | 'bg_dustbowl_sky'
   | 'bg_volcanic_sky'
+  | 'bg_tundra_sky'
+  | 'bg_neon_sky'
   | 'bg_orbital_sky'
+  | 'bg_stratosphere_sky'
   | 'rig_t1'
   | 'rig_t2'
   | 'rig_t3'
   | 'car_gatling'
+  | 'car_flamer'
   | 'car_missile'
+  | 'car_flak'
   | 'car_repair'
+  | 'car_mortar'
+  | 'car_tesla'
   | 'car_shield'
+  | 'car_cryo'
   | 'car_railgun'
+  | 'car_orbital'
   | 'turret_autocannon'
   | 'turret_gatling'
   | 'turret_missile'
   | 'turret_railgun'
   | 'repair_drone'
   | 'enemy_buggy'
+  | 'enemy_trike'
   | 'enemy_rammer'
-  | 'enemy_artillery'
-  | 'enemy_mech'
   | 'enemy_drone'
+  | 'enemy_artillery'
+  | 'enemy_apc'
+  | 'enemy_mech'
+  | 'enemy_jammer'
+  | 'enemy_tank'
+  | 'enemy_gunship'
   | 'supply_drone'
   | 'boss_juggernaut'
   | 'boss_leviathan'
   | 'boss_drill'
+  | 'boss_train'
+  | 'boss_behemoth'
+  | 'boss_omega'
   | 'vfx_muzzle'
   | 'vfx_explosion'
   | 'vfx_nitro'
@@ -38,30 +56,48 @@ const ALL_SPRITES: SpriteKey[] = [
   'bg_canyon_mesas',
   'bg_canyon_highway',
   'bg_coastal_sky',
+  'bg_dustbowl_sky',
   'bg_volcanic_sky',
+  'bg_tundra_sky',
+  'bg_neon_sky',
   'bg_orbital_sky',
+  'bg_stratosphere_sky',
   'rig_t1',
   'rig_t2',
   'rig_t3',
   'car_gatling',
+  'car_flamer',
   'car_missile',
+  'car_flak',
   'car_repair',
+  'car_mortar',
+  'car_tesla',
   'car_shield',
+  'car_cryo',
   'car_railgun',
+  'car_orbital',
   'turret_autocannon',
   'turret_gatling',
   'turret_missile',
   'turret_railgun',
   'repair_drone',
   'enemy_buggy',
+  'enemy_trike',
   'enemy_rammer',
-  'enemy_artillery',
-  'enemy_mech',
   'enemy_drone',
+  'enemy_artillery',
+  'enemy_apc',
+  'enemy_mech',
+  'enemy_jammer',
+  'enemy_tank',
+  'enemy_gunship',
   'supply_drone',
   'boss_juggernaut',
   'boss_leviathan',
   'boss_drill',
+  'boss_train',
+  'boss_behemoth',
+  'boss_omega',
   'vfx_muzzle',
   'vfx_explosion',
   'vfx_nitro',
@@ -109,10 +145,6 @@ export class SpriteBank {
     return this.images.get(key);
   }
 
-  /**
-   * Warm golden-amber impact glow mask (rendered additively at low alpha) so hits pop
-   * with fiery energy without EVER washing enemies out to flat gray!
-   */
   public getAmberFlash(key: SpriteKey): HTMLCanvasElement | undefined {
     const existing = this.amberFlashCache.get(key);
     if (existing) return existing;

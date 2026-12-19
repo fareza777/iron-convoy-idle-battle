@@ -1,26 +1,48 @@
 export type ThemeMode = 'light' | 'dark';
 export type TabId = 'convoy' | 'weapons' | 'lab' | 'codex';
-export type BiomeId = 'canyon' | 'coastal' | 'volcanic' | 'orbital';
+export type BiomeId =
+  | 'canyon'
+  | 'coastal'
+  | 'dustbowl'
+  | 'volcanic'
+  | 'tundra'
+  | 'neon'
+  | 'orbital'
+  | 'stratosphere';
 
 export type ConvoyUnitId =
   | 'rig'
   | 'gatling'
+  | 'flamer'
   | 'missile'
+  | 'flak'
   | 'repair'
+  | 'mortar'
+  | 'tesla'
   | 'shield'
-  | 'railgun';
+  | 'cryo'
+  | 'railgun'
+  | 'orbital';
 
 export type EnemyTypeId =
   | 'buggy'
+  | 'trike'
   | 'rammer'
-  | 'artillery'
-  | 'mech'
   | 'drone'
+  | 'artillery'
+  | 'apc'
+  | 'mech'
+  | 'jammer'
+  | 'tank'
+  | 'gunship'
   | 'boss_juggernaut'
   | 'boss_leviathan'
-  | 'boss_drill';
+  | 'boss_drill'
+  | 'boss_train'
+  | 'boss_behemoth'
+  | 'boss_omega';
 
-export type UltimateId = 'salvo' | 'emp' | 'repair';
+export type UltimateId = 'salvo' | 'emp' | 'repair' | 'orbital_strike' | 'overclock' | 'cryo_nova';
 
 export type LabTechId =
   | 'overclock'
@@ -28,15 +50,27 @@ export type LabTechId =
   | 'magnetics'
   | 'autobot'
   | 'crit'
-  | 'offline_cap';
+  | 'offline_cap'
+  | 'ram_spikes'
+  | 'ult_cd'
+  | 'boss_salvage'
+  | 'synergy_amp'
+  | 'shield_overcharge'
+  | 'bp_mastery';
 
 export type PrestigePerkId =
   | 'offense_caliber'
   | 'offense_boss_bane'
+  | 'offense_crit_surge'
+  | 'offense_elemental'
   | 'fortress_reactive'
   | 'fortress_shield_core'
+  | 'fortress_repair_nanites'
+  | 'fortress_ult_mastery'
   | 'economy_salvage'
-  | 'economy_headstart';
+  | 'economy_headstart'
+  | 'economy_core_vein'
+  | 'economy_bp_surge';
 
 export interface ConvoyUnitDef {
   id: ConvoyUnitId;
@@ -49,7 +83,7 @@ export interface ConvoyUnitDef {
   baseArmor: number;
   baseShield: number;
   baseHeal: number;
-  fireRate: number; // shots per sec
+  fireRate: number;
   synergyName: string;
   synergyDesc: string;
   codexLore: string;
@@ -80,6 +114,7 @@ export interface BiomeDef {
   blueprintCost: number;
   scrapMult: number;
   coreBonus: number;
+  weather: 'dust' | 'spray' | 'ash' | 'snow' | 'sparks' | 'stars';
   skyTop: string;
   skyBottom: string;
   roadTint: string;
@@ -92,6 +127,16 @@ export interface PrestigePerkDef {
   name: string;
   maxLevel: number;
   baseCost: number;
+  desc: string;
+}
+
+export interface UltimateDef {
+  id: UltimateId;
+  name: string;
+  shortLabel: string;
+  icon: string;
+  cooldownSec: number;
+  unlockStage: number;
   desc: string;
 }
 
@@ -126,7 +171,7 @@ export interface AchievementDef {
   target: number;
   metric: 'totalKills' | 'highestStage' | 'carsUnlocked' | 'bossesDefeated' | 'prestiges' | 'nitroUsed' | 'dronesTapped' | 'contractsDone';
   rewardCores: number;
-  globalDmgBonus: number; // e.g. 0.05 = +5%
+  globalDmgBonus: number;
 }
 
 export interface LabQueueItem {
@@ -138,15 +183,15 @@ export interface LabQueueItem {
 }
 
 export interface DailyRewardState {
-  dayIndex: number; // 0..6
-  lastClaimDate: string; // YYYY-MM-DD
+  dayIndex: number; // 0..13 (14-day extended cycle!)
+  lastClaimDate: string;
   claimedDays: number[];
 }
 
 export interface SettingsState {
   theme: ThemeMode;
-  sfxVolume: number; // 0..1
-  ambientVolume: number; // 0..1
+  sfxVolume: number;
+  ambientVolume: number;
   muted: boolean;
   screenShake: boolean;
   floatingNumbers: boolean;
@@ -158,8 +203,8 @@ export interface SaveState {
   lastSavedAt: number;
   cinematicWatched: boolean;
   onboardingDone: boolean;
+  campaignCompleted: boolean; // Stage 100 Omega Citadel defeated!
 
-  // Core Progression
   stage: number;
   highestStage: number;
   farmingPreviousStage: boolean;
@@ -171,19 +216,17 @@ export interface SaveState {
   activeBiome: BiomeId;
   unlockedBiomes: BiomeId[];
 
-  // Speed & Boosts
   gameSpeed: 1 | 2 | 3;
-  nitroFrenzyUntil: number; // epoch ms (rewarded ad 10m buff)
-  hyperAmmoUntil: number; // epoch ms (supply drone 30s buff)
+  nitroFrenzyUntil: number;
+  hyperAmmoUntil: number;
+  equippedUltimates: [UltimateId, UltimateId, UltimateId];
 
-  // Fleet & Permanent Meta
   units: Record<ConvoyUnitId, { unlocked: boolean; level: number }>;
-  chassisTier: number; // 1..4
+  chassisTier: number; // 1..8
   labLevels: Record<LabTechId, number>;
   labQueue: LabQueueItem[];
   perks: Record<PrestigePerkId, number>;
 
-  // Codex, Contracts, Achievements, Daily, IAP
   discoveredEnemies: EnemyTypeId[];
   activeContracts: ContractState[];
   contractsCompleted: number;
@@ -191,7 +234,6 @@ export interface SaveState {
   daily: DailyRewardState;
   removeAdsPurchased: boolean;
 
-  // Lifetime Stats
   stats: {
     totalKills: number;
     bossesDefeated: number;

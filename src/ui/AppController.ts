@@ -17,6 +17,8 @@ import {
   getVisualTier,
   LAB_TECHS,
   PRESTIGE_PERKS,
+  ULTIMATE_DEFS,
+  ULTIMATE_MAP,
   UNIT_MAP
 } from '../config/gameData';
 import { ConvoyBattleEngine } from '../engine/ConvoyBattleEngine';
@@ -53,6 +55,7 @@ type ModalKind =
   | 'offline'
   | 'boss_retry'
   | 'prestige_confirm'
+  | 'campaign_victory'
   | 'ad_sim';
 
 export class AppController {
@@ -95,29 +98,23 @@ export class AppController {
   }
 
   public async boot(): Promise<void> {
-    // 1. Dual Sequential Splash Screen (Game Splash -> F7 Developer Brand Ident)
     await this.runDualSplash();
 
-    // 2. First-launch Cinematic Intro with Broadcast English Neural VO (Skippable!)
     if (!this.state.cinematicWatched) {
       await playCinematicIntro(this.root, this.state.settings.muted);
       this.state.cinematicWatched = true;
       persistSaveState(this.state);
     }
 
-    // 3. Initialize Capacitor native services, AdMob & pause auto-save hooks
     await platform.init(this.state.removeAdsPurchased, () => persistSaveState(this.state));
     await platform.setThemeStatusBar(this.state.settings.theme);
 
-    // 4. Process Offline Earnings & Offline Lab Queue
     this.pendingOffline = processOfflineProgress(this.state);
 
-    // 5. Mount main Game Shell + 60 FPS Convoy Battle Canvas
     this.mountMainShell();
     this.startEngine();
     this.startUiLoop();
 
-    // 6. Onboarding OR Offline Claim OR Daily Reward prompt
     if (!this.state.onboardingDone) {
       this.onboardingStep = 0;
       this.openModal('onboarding');
@@ -154,7 +151,7 @@ export class AppController {
             <img class="splash-game-img" src="./assets/brand/splash_game.jpg" alt="Iron Convoy: Idle Battle" />
             <div class="splash-footer">
               <div class="splash-bar-wrap"><div class="splash-bar-fill" id="splash-fill" style="width:14%"></div></div>
-              <div class="splash-hint" id="splash-hint">Assembling Armored Convoy...</div>
+              <div class="splash-hint" id="splash-hint">Assembling 12-Car Battle Fleet...</div>
             </div>
           </div>
         </div>
@@ -165,7 +162,7 @@ export class AppController {
       const el = document.getElementById('splash-1');
       let loaded = false;
 
-      const minDelay = new Promise<void>((r) => setTimeout(r, 1500));
+      const minDelay = new Promise<void>((r) => setTimeout(r, 1450));
       const preload = sprites.preload((ratio) => {
         if (fill) fill.style.width = `${Math.max(14, Math.round(ratio * 100))}%`;
       });
@@ -173,14 +170,14 @@ export class AppController {
       Promise.all([preload, minDelay]).then(() => {
         loaded = true;
         if (hint) hint.textContent = 'Ready — Launching F7 Developer...';
-        setTimeout(done, 320);
+        setTimeout(done, 300);
       });
 
       el?.addEventListener('pointerdown', () => {
         audio.unlock();
         if (loaded) done();
       });
-      setTimeout(done, 4000);
+      setTimeout(done, 4200);
     });
 
     await new Promise<void>((resolve) => {
@@ -256,7 +253,7 @@ export class AppController {
 
             <div class="hud-actions-top">
               <button class="hud-mini-btn" id="btn-speed" title="Toggle Battle Speed">1x</button>
-              <button class="hud-mini-btn" id="btn-daily" title="7-Day Daily Rewards">
+              <button class="hud-mini-btn" id="btn-daily" title="14-Day Supply Rewards">
                 <img src="./assets/icons/icon_trophy.png" style="width:18px;height:18px" alt="Daily" />
                 <span class="notif-dot" id="daily-dot" style="display:none"></span>
               </button>
@@ -289,23 +286,14 @@ export class AppController {
               <div class="dps-badge" id="hud-dps">DPS 13</div>
             </div>
 
-            <div class="skills-row">
+            <div class="skills-row" id="skills-row">
               <button class="baked-btn nitro btn-nitro-main" id="btn-nitro" disabled>
                 <img src="./assets/icons/icon_nitro.png" alt="" />
                 <span id="lbl-nitro">NITRO 35%</span>
               </button>
-              <button class="baked-btn secondary btn-ult" id="btn-ult-salvo" title="Missile Salvo">
-                <img src="./assets/icons/icon_salvo.png" alt="" />
-                <span id="lbl-ult-salvo">SALVO</span>
-              </button>
-              <button class="baked-btn secondary btn-ult" id="btn-ult-emp" title="EMP Pulse">
-                <img src="./assets/icons/icon_emp.png" alt="" />
-                <span id="lbl-ult-emp">EMP</span>
-              </button>
-              <button class="baked-btn secondary btn-ult" id="btn-ult-repair" title="Emergency Repair">
-                <img src="./assets/icons/icon_repair.png" alt="" />
-                <span id="lbl-ult-repair">REPAIR</span>
-              </button>
+              <button class="baked-btn secondary btn-ult" id="btn-ult-slot-0"></button>
+              <button class="baked-btn secondary btn-ult" id="btn-ult-slot-1"></button>
+              <button class="baked-btn secondary btn-ult" id="btn-ult-slot-2"></button>
             </div>
           </div>
         </section>
@@ -329,7 +317,7 @@ export class AppController {
 
           <div class="dock-panel">
             <div class="dock-toolbar">
-              <div class="dock-title" id="dock-title">CONVOY CARS</div>
+              <div class="dock-title" id="dock-title">CONVOY FLEET</div>
               <div id="dock-toolbar-right"></div>
             </div>
             <div class="dock-scroll" id="dock-scroll"></div>
@@ -361,12 +349,9 @@ export class AppController {
       dps: document.getElementById('hud-dps'),
       btnNitro: document.getElementById('btn-nitro'),
       lblNitro: document.getElementById('lbl-nitro'),
-      btnSalvo: document.getElementById('btn-ult-salvo'),
-      lblSalvo: document.getElementById('lbl-ult-salvo'),
-      btnEmp: document.getElementById('btn-ult-emp'),
-      lblEmp: document.getElementById('lbl-ult-emp'),
-      btnRepair: document.getElementById('btn-ult-repair'),
-      lblRepair: document.getElementById('lbl-ult-repair')
+      ult0: document.getElementById('btn-ult-slot-0'),
+      ult1: document.getElementById('btn-ult-slot-1'),
+      ult2: document.getElementById('btn-ult-slot-2')
     };
 
     this.dockBodyEl = document.getElementById('dock-scroll');
@@ -375,8 +360,21 @@ export class AppController {
     this.toastStackEl = document.getElementById('toast-stack');
     this.modalHostEl = document.getElementById('modal-host');
 
+    this.renderUltimateBarIcons();
     this.bindShellEvents();
     this.renderDock();
+  }
+
+  private renderUltimateBarIcons(): void {
+    [0, 1, 2].forEach((idx) => {
+      const btn = this.hudEls[`ult${idx}`];
+      const uid = this.state.equippedUltimates[idx];
+      const def = ULTIMATE_MAP[uid];
+      if (btn && def) {
+        btn.title = `${def.name}: ${def.desc}`;
+        btn.innerHTML = `<img src="${def.icon}" alt="" /><span id="lbl-ult-slot-${idx}">${def.shortLabel}</span>`;
+      }
+    });
   }
 
   private bindShellEvents(): void {
@@ -413,9 +411,10 @@ export class AppController {
       if (this.engine?.activateNitro()) this.dockDirty = true;
     });
 
-    (['salvo', 'emp', 'repair'] as UltimateId[]).forEach((uid) => {
-      document.getElementById(`btn-ult-${uid}`)?.addEventListener('click', () => {
+    [0, 1, 2].forEach((idx) => {
+      document.getElementById(`btn-ult-slot-${idx}`)?.addEventListener('click', () => {
         audio.unlock();
+        const uid = this.state.equippedUltimates[idx];
         this.engine?.triggerUltimate(uid);
       });
     });
@@ -484,6 +483,12 @@ export class AppController {
         this.state.stats.nitroUsed += 1;
         this.advanceContracts('nitro', 1);
       },
+      onCampaignVictory: () => {
+        this.state.techCores += 100;
+        this.state.blueprints += 50;
+        persistSaveState(this.state);
+        this.openModal('campaign_victory');
+      },
       onToast: (msg, tone) => this.showToast(msg, tone)
     });
     this.engine.start();
@@ -534,12 +539,8 @@ export class AppController {
       this.hudEls.speed.classList.toggle('speed-active', this.state.gameSpeed > 1);
     }
 
-    if (this.hudEls.dailyDot) {
-      this.hudEls.dailyDot.style.display = this.canClaimDailyToday() ? 'block' : 'none';
-    }
-    if (this.hudEls.codexDot) {
-      this.hudEls.codexDot.style.display = this.hasClaimableAchievement() ? 'block' : 'none';
-    }
+    if (this.hudEls.dailyDot) this.hudEls.dailyDot.style.display = this.canClaimDailyToday() ? 'block' : 'none';
+    if (this.hudEls.codexDot) this.hudEls.codexDot.style.display = this.hasClaimableAchievement() ? 'block' : 'none';
 
     if (this.hudEls.stagePill) {
       this.hudEls.stagePill.classList.toggle('boss', snap.isBossStage);
@@ -598,23 +599,23 @@ export class AppController {
       }
     }
 
-    const ultMap: Array<[UltimateId, string, HTMLElement | null, HTMLElement | null]> = [
-      ['salvo', 'SALVO', this.hudEls.btnSalvo, this.hudEls.lblSalvo],
-      ['emp', 'EMP', this.hudEls.btnEmp, this.hudEls.lblEmp],
-      ['repair', 'REPAIR', this.hudEls.btnRepair, this.hudEls.lblRepair]
-    ];
-    for (const [id, label, btnEl, lblEl] of ultMap) {
-      const btn = btnEl as HTMLButtonElement | null;
-      const cd = snap.ultCooldowns[id];
-      if (btn && lblEl) {
+    // Dynamic 3-Slot Equipped Ultimates Bar
+    [0, 1, 2].forEach((idx) => {
+      const uid = this.state.equippedUltimates[idx];
+      const def = ULTIMATE_MAP[uid];
+      const btn = this.hudEls[`ult${idx}`] as HTMLButtonElement | null;
+      const lbl = document.getElementById(`lbl-ult-slot-${idx}`);
+      const cd = snap.ultCooldowns[uid] || 0;
+      if (btn && lbl && def) {
         btn.disabled = cd > 0;
-        lblEl.textContent = cd > 0 ? `${Math.ceil(cd)}s` : label;
-        btn.classList.toggle('urgent', id === 'emp' && cd <= 0 && snap.bossTelegraphing);
+        lbl.textContent = cd > 0 ? `${Math.ceil(cd)}s` : def.shortLabel;
+        btn.classList.toggle('urgent', uid === 'emp' && cd <= 0 && snap.bossTelegraphing);
       }
-    }
+    });
 
     if (this.hudEls.buffStrip) {
       const chips: string[] = [];
+      if (snap.overclockUltRemainSec > 0) chips.push(`<div class="buff-chip frenzy">⚡ SURGE ${Math.ceil(snap.overclockUltRemainSec)}s</div>`);
       if (snap.hyperAmmoRemainSec > 0) chips.push(`<div class="buff-chip">⚡ HYPER-AMMO ${Math.ceil(snap.hyperAmmoRemainSec)}s</div>`);
       if (snap.nitroFrenzyRemainSec > 0) chips.push(`<div class="buff-chip frenzy">🔥 FRENZY ${formatTime(snap.nitroFrenzyRemainSec)}</div>`);
       const nextHtml = chips.join('');
@@ -663,7 +664,7 @@ export class AppController {
     let bestCost = Infinity;
     for (const def of CONVOY_UNITS) {
       const u = this.state.units[def.id];
-      if (!u.unlocked) continue;
+      if (!u?.unlocked) continue;
       const c = getUnitUpgradeCost(def.id, u.level);
       if (c <= this.state.scrap && c < bestCost) {
         bestCost = c;
@@ -673,13 +674,14 @@ export class AppController {
     if (bestId) this.upgradeUnit(bestId, 1, true);
   }
 
-  // ============== CLEAN, SCANNABLE DOCK RENDERING (ZERO WALLS OF TEXT!) ==============
+  // ============== 4 DOCK TABS (2x MASSIVE CONTENT, ZERO WALLS OF TEXT!) ==============
 
   private renderDock(): void {
     if (!this.dockBodyEl || !this.dockTitleEl || !this.dockToolbarRightEl) return;
 
     if (this.activeTab === 'convoy') {
-      this.dockTitleEl.textContent = 'CONVOY CARS';
+      const unlocked = CONVOY_UNITS.filter((c) => this.state.units[c.id]?.unlocked).length;
+      this.dockTitleEl.textContent = `CONVOY FLEET (${unlocked}/12)`;
       this.dockToolbarRightEl.innerHTML = `
         <div class="buy-mult-group">
           ${(['1', '5', '10', 'MAX'] as const)
@@ -701,15 +703,15 @@ export class AppController {
       });
       this.renderConvoyTab();
     } else if (this.activeTab === 'weapons') {
-      this.dockTitleEl.textContent = 'BOOSTS & CONTRACTS';
+      this.dockTitleEl.textContent = 'LOADOUT & CONTRACTS';
       this.dockToolbarRightEl.innerHTML = `<span class="lv-pill">+${this.state.contractsCompleted * 2}% DMG</span>`;
       this.renderWeaponsTab();
     } else if (this.activeTab === 'lab') {
-      this.dockTitleEl.textContent = 'TECH LAB & SECTORS';
-      this.dockToolbarRightEl.innerHTML = `<span class="lv-pill">Queue ${this.state.labQueue.length}/2</span>`;
+      this.dockTitleEl.textContent = 'LAB, BIOMES & PERKS';
+      this.dockToolbarRightEl.innerHTML = `<span class="lv-pill">Queue ${this.state.labQueue.length}/3</span>`;
       this.renderLabTab();
     } else {
-      this.dockTitleEl.textContent = 'CODEX & AWARDS';
+      this.dockTitleEl.textContent = `CODEX (${this.state.discoveredEnemies.length}/16)`;
       this.dockToolbarRightEl.innerHTML = `<span class="lv-pill">+${this.state.discoveredEnemies.length * 3}% DMG</span>`;
       this.renderCodexTab();
     }
@@ -724,7 +726,7 @@ export class AppController {
 
   private calcMultiBuy(id: ConvoyUnitId): { count: number; totalCost: number } {
     const u = this.state.units[id];
-    if (!u.unlocked) return { count: 1, totalCost: UNIT_MAP[id].unlockCost };
+    if (!u?.unlocked) return { count: 1, totalCost: UNIT_MAP[id].unlockCost };
     if (this.buyMult === 'MAX') {
       let lv = u.level;
       let total = 0;
@@ -746,7 +748,7 @@ export class AppController {
 
   private renderConvoyTab(): void {
     if (!this.dockBodyEl) return;
-    const stats = computeConvoyStats(this.state, false);
+    const stats = computeConvoyStats(this.state, false, false);
     const nextChassis = CHASSIS_EVOLUTIONS.find((c) => c.tier === this.state.chassisTier + 1);
     const currChassis = CHASSIS_EVOLUTIONS[this.state.chassisTier - 1] || CHASSIS_EVOLUTIONS[0];
 
@@ -759,7 +761,7 @@ export class AppController {
           </div>
           <div class="card-info">
             <div class="card-name">${currChassis.name}</div>
-            <div class="card-sub">${currChassis.dmgMult}x DMG • ${currChassis.armorMult}x Armor</div>
+            <div class="card-sub">${currChassis.dmgMult}x DMG • ${currChassis.armorMult}x Armor (8 Tiers)</div>
           </div>
           ${
             nextChassis
@@ -769,20 +771,22 @@ export class AppController {
                   <span>MK.${nextChassis.tier}</span>
                   <span class="cost-line"><img src="./assets/icons/icon_core.png" alt="" />${nextChassis.coreCost}</span>
                 </button>`
-              : `<span class="synergy-chip">MAXED</span>`
+              : `<span class="synergy-chip">APEX MK.8</span>`
           }
         </div>
       </div>
     `;
 
     for (const def of CONVOY_UNITS) {
-      const u = this.state.units[def.id];
+      const u = this.state.units[def.id] || { unlocked: false, level: 0 };
       const buy = this.calcMultiBuy(def.id);
       const canAfford = this.state.scrap >= buy.totalCost;
       const tier = u.unlocked ? getVisualTier(u.level) : 1;
       const spriteFile =
         def.id === 'rig' ? `rig_t${Math.min(3, Math.max(tier, this.state.chassisTier))}` : `car_${def.id}`;
-      const dps = u.unlocked ? getUnitEffectiveDps(this.state, def.id, stats.globalDmgMult, stats.globalRofMult) : 0;
+      const dps = u.unlocked
+        ? getUnitEffectiveDps(this.state, def.id, stats.globalDmgMult, stats.globalRofMult, stats.elementalDmgMult)
+        : 0;
       const mile = getNextMilestone(u.level);
       const milePct = u.unlocked
         ? Math.min(100, Math.round(((u.level - mile.prev) / Math.max(1, mile.next - mile.prev)) * 100))
@@ -832,7 +836,7 @@ export class AppController {
       btn.addEventListener('click', () => {
         audio.unlock();
         const id = btn.dataset.unit as ConvoyUnitId;
-        if (!this.state.units[id].unlocked) this.unlockUnit(id);
+        if (!this.state.units[id]?.unlocked) this.unlockUnit(id);
         else this.upgradeUnit(id, this.calcMultiBuy(id).count, false);
       });
     });
@@ -840,23 +844,44 @@ export class AppController {
 
   private renderWeaponsTab(): void {
     if (!this.dockBodyEl) return;
-    const stats = computeConvoyStats(this.state, false);
+    const stats = computeConvoyStats(this.state, false, false);
     const estScrap = getEstimatedStageScrap(this.state, stats);
     const hasLabQueue = this.state.labQueue.length > 0;
 
     let html = `
-      <div class="section-subhead">Active Synergies</div>
+      <div class="section-subhead">Active Synergies (${stats.activeSynergies.length})</div>
       <div class="tac-card">
         <div style="display:flex;flex-wrap:wrap;gap:6px">
           ${
             stats.activeSynergies.length > 0
               ? stats.activeSynergies.map((s) => `<span class="synergy-chip">★ ${s}</span>`).join('')
-              : `<span class="card-sub">Couple Gatling, Drones, Shield & Railgun to activate synergies.</span>`
+              : `<span class="card-sub">Couple War Cars to activate multi-car combat synergies.</span>`
           }
         </div>
       </div>
 
-      <div class="section-subhead">Tactical Boosts</div>
+      <div class="section-subhead">Tactical Ultimate Loadout (Pick 3 of 6)</div>
+      <div class="grid-2">
+        ${ULTIMATE_DEFS.map((u) => {
+          const unlocked = this.state.highestStage >= u.unlockStage;
+          const equipped = this.state.equippedUltimates.includes(u.id);
+          return `
+            <div class="tac-card">
+              <div class="card-name" style="font-size:13px">
+                <img src="${u.icon}" style="width:18px;height:18px" alt="" /> ${u.name}
+              </div>
+              <div class="card-sub">${u.desc}</div>
+              <button class="baked-btn ${equipped ? 'primary' : 'secondary'}" style="width:100%;font-size:11.5px" data-equip-ult="${u.id}" ${
+                !unlocked || equipped ? 'disabled' : ''
+              }>
+                ${!unlocked ? `STAGE ${u.unlockStage}` : equipped ? 'EQUIPPED' : 'EQUIP'}
+              </button>
+            </div>
+          `;
+        }).join('')}
+      </div>
+
+      <div class="section-subhead">Tactical Support Boosts</div>
       <div class="grid-2">
         <div class="tac-card">
           <div class="card-name">10m Frenzy</div>
@@ -899,6 +924,21 @@ export class AppController {
 
     this.dockBodyEl.innerHTML = html;
 
+    this.dockBodyEl.querySelectorAll<HTMLButtonElement>('[data-equip-ult]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        audio.playClick();
+        const uid = btn.dataset.equipUlt as UltimateId;
+        if (!this.state.equippedUltimates.includes(uid)) {
+          // Rotate cleanly into slot 2 (keeping EMP/Repair easy to swap)
+          this.state.equippedUltimates = [this.state.equippedUltimates[1], this.state.equippedUltimates[2], uid];
+          this.renderUltimateBarIcons();
+          persistSaveState(this.state);
+          this.showToast(`Equipped ${ULTIMATE_MAP[uid].name}!`, 'gold');
+          this.renderDock();
+        }
+      });
+    });
+
     this.dockBodyEl.querySelector('[data-boost="frenzy"]')?.addEventListener('click', async () => {
       audio.playClick();
       const ok = await platform.showRewardedAd('10m Nitro Frenzy (+50% ROF & +35% DMG)', (lbl) =>
@@ -930,10 +970,10 @@ export class AppController {
 
   private renderLabTab(): void {
     if (!this.dockBodyEl) return;
-    const bpGain = getPrestigeBlueprintsPreview(this.state.highestStage);
+    const bpGain = getPrestigeBlueprintsPreview(this.state.highestStage, this.state);
     const canPrestige = this.state.highestStage >= 20 && bpGain > 0;
 
-    let html = `<div class="section-subhead">Offline Tech Lab (Continues Away)</div>`;
+    let html = `<div class="section-subhead">Offline Tech Lab (12 Upgrades • 3 Slots)</div>`;
 
     for (const item of this.state.labQueue) {
       const def = LAB_TECHS.find((t) => t.id === item.techId);
@@ -958,7 +998,7 @@ export class AppController {
       const isMax = lv >= def.maxLevel;
       const cost = getLabCost(def, lv);
       const dur = getLabDurationSec(def, lv);
-      const canStart = !isMax && !queued && this.state.labQueue.length < 2 && this.state.techCores >= cost;
+      const canStart = !isMax && !queued && this.state.labQueue.length < 3 && this.state.techCores >= cost;
 
       html += `
         <div class="tac-card">
@@ -991,7 +1031,7 @@ export class AppController {
         </div>
       </div>
 
-      <div class="section-subhead">Highway Biomes</div>
+      <div class="section-subhead">8 Highway Biomes (${this.state.unlockedBiomes.length}/8)</div>
       <div class="grid-2">
         ${BIOMES.map((b) => {
           const unlocked = this.state.unlockedBiomes.includes(b.id);
@@ -999,7 +1039,7 @@ export class AppController {
           const canBuy = !unlocked && this.state.blueprints >= b.blueprintCost;
           return `
             <div class="tac-card">
-              <div class="card-name">${b.name}</div>
+              <div class="card-name" style="font-size:13px">${b.name}</div>
               <div class="card-sub">${b.scrapMult}x Scrap • +${b.coreBonus} Core</div>
               <button class="baked-btn ${active ? 'secondary' : 'primary'}" style="width:100%;font-size:11.5px" data-biome="${b.id}" ${
                 active || (!unlocked && !canBuy) ? 'disabled' : ''
@@ -1011,7 +1051,7 @@ export class AppController {
         }).join('')}
       </div>
 
-      <div class="section-subhead">Permanent Command Perks (Zero Gacha)</div>
+      <div class="section-subhead">12 Permanent Command Perks (Zero Gacha)</div>
       ${PRESTIGE_PERKS.map((p) => {
         const lv = this.state.perks[p.id] || 0;
         const isMax = lv >= p.maxLevel;
@@ -1054,7 +1094,7 @@ export class AppController {
   private renderCodexTab(): void {
     if (!this.dockBodyEl) return;
 
-    let html = `<div class="section-subhead">Achievements (+Global DMG)</div>`;
+    let html = `<div class="section-subhead">20 Achievements (${this.state.claimedAchievements.length}/20 Claimed)</div>`;
 
     for (const ach of ACHIEVEMENTS) {
       const val = this.getAchievementProgress(ach);
@@ -1078,7 +1118,7 @@ export class AppController {
       `;
     }
 
-    html += `<div class="section-subhead">Enemy & Boss Codex (+3% DMG Each)</div>`;
+    html += `<div class="section-subhead">16 Hostiles & Bosses Codex (+3% DMG Each)</div>`;
 
     (Object.keys(ENEMY_DEFS) as EnemyTypeId[]).forEach((eid) => {
       const def = ENEMY_DEFS[eid];
@@ -1093,7 +1133,7 @@ export class AppController {
             </div>
             <div class="card-info">
               <div class="card-name">${discovered ? def.name : 'Undiscovered Hostile'}</div>
-              <div class="card-sub">${discovered ? def.lore : 'Encounter in highway battle to unlock.'}</div>
+              <div class="card-sub">${discovered ? def.lore : 'Encounter in highway battle to log.'}</div>
             </div>
           </div>
         </div>
@@ -1112,10 +1152,9 @@ export class AppController {
   private unlockUnit(id: ConvoyUnitId): void {
     const def = UNIT_MAP[id];
     const u = this.state.units[id];
-    if (u.unlocked || this.state.scrap < def.unlockCost) return;
+    if (u?.unlocked || this.state.scrap < def.unlockCost) return;
     this.state.scrap -= def.unlockCost;
-    u.unlocked = true;
-    u.level = 1;
+    this.state.units[id] = { unlocked: true, level: 1 };
     this.state.stats.totalUpgrades += 1;
     this.advanceContracts('upgrades', 1);
     audio.playCarCoupled();
@@ -1127,7 +1166,7 @@ export class AppController {
 
   private upgradeUnit(id: ConvoyUnitId, count: number, silent: boolean): void {
     const u = this.state.units[id];
-    if (!u.unlocked) return;
+    if (!u?.unlocked) return;
     let totalCost = 0;
     for (let i = 0; i < count; i++) totalCost += getUnitUpgradeCost(id, u.level + i);
     if (this.state.scrap < totalCost) return;
@@ -1142,12 +1181,8 @@ export class AppController {
     if (!silent) audio.playUpgrade();
     this.engine?.recalcStats(false);
 
-    if (u.level >= prevMile && !silent) {
-      this.showToast(`MILESTONE SPIKE! ${UNIT_MAP[id].name} Lv.${u.level}!`, 'gold');
-    }
-    if (getVisualTier(u.level) > prevTier) {
-      this.showToast(`${UNIT_MAP[id].name} evolved to Tier ${getVisualTier(u.level)}!`, 'gold');
-    }
+    if (u.level >= prevMile && !silent) this.showToast(`MILESTONE SPIKE! ${UNIT_MAP[id].name} Lv.${u.level}!`, 'gold');
+    if (getVisualTier(u.level) > prevTier) this.showToast(`${UNIT_MAP[id].name} evolved to Tier ${getVisualTier(u.level)}!`, 'gold');
     if (!silent) {
       persistSaveState(this.state);
       this.renderDock();
@@ -1172,7 +1207,7 @@ export class AppController {
     const def = LAB_TECHS.find((t) => t.id === techId);
     if (!def) return;
     const lv = this.state.labLevels[techId] || 0;
-    if (lv >= def.maxLevel || this.state.labQueue.length >= 2) return;
+    if (lv >= def.maxLevel || this.state.labQueue.length >= 3) return;
     if (this.state.labQueue.some((q) => q.techId === techId)) return;
     const cost = getLabCost(def, lv);
     if (this.state.techCores < cost) return;
@@ -1192,7 +1227,7 @@ export class AppController {
   }
 
   private executePrestige(): void {
-    const bp = getPrestigeBlueprintsPreview(this.state.highestStage);
+    const bp = getPrestigeBlueprintsPreview(this.state.highestStage, this.state);
     if (this.state.highestStage < 20 || bp <= 0) return;
 
     this.state.blueprints += bp;
@@ -1200,17 +1235,12 @@ export class AppController {
     this.state.prestigeCount += 1;
 
     const headstart = this.state.perks.economy_headstart || 0;
-    this.state.stage = 1 + headstart;
+    this.state.stage = 1 + headstart * 2;
     this.state.farmingPreviousStage = false;
-    this.state.scrap = 30 + headstart * 240;
-    this.state.units = {
-      rig: { unlocked: true, level: 1 },
-      gatling: { unlocked: false, level: 0 },
-      missile: { unlocked: false, level: 0 },
-      repair: { unlocked: false, level: 0 },
-      shield: { unlocked: false, level: 0 },
-      railgun: { unlocked: false, level: 0 }
-    };
+    this.state.scrap = 30 + headstart * 320;
+    for (const def of CONVOY_UNITS) {
+      this.state.units[def.id] = def.id === 'rig' ? { unlocked: true, level: 1 } : { unlocked: false, level: 0 };
+    }
 
     audio.playNitroIgnite();
     this.engine?.recalcStats(true);
@@ -1267,7 +1297,7 @@ export class AppController {
   private claimContract(index: number): void {
     const c = this.state.activeContracts[index];
     if (!c || c.progress < c.target) return;
-    const stats = computeConvoyStats(this.state, false);
+    const stats = computeConvoyStats(this.state, false, false);
     const scrap = Math.max(35, getEstimatedStageScrap(this.state, stats) * c.rewardScrapMult);
     this.state.scrap += scrap;
     this.state.techCores += c.rewardCores;
@@ -1282,22 +1312,14 @@ export class AppController {
 
   private getAchievementProgress(ach: AchievementDef): number {
     switch (ach.metric) {
-      case 'totalKills':
-        return this.state.stats.totalKills;
-      case 'highestStage':
-        return this.state.highestStage;
-      case 'bossesDefeated':
-        return this.state.stats.bossesDefeated;
-      case 'prestiges':
-        return this.state.prestigeCount;
-      case 'nitroUsed':
-        return this.state.stats.nitroUsed;
-      case 'dronesTapped':
-        return this.state.stats.dronesTapped;
-      case 'contractsDone':
-        return this.state.contractsCompleted;
-      case 'carsUnlocked':
-        return Object.values(this.state.units).filter((u) => u.unlocked).length;
+      case 'totalKills': return this.state.stats.totalKills;
+      case 'highestStage': return this.state.highestStage;
+      case 'bossesDefeated': return this.state.stats.bossesDefeated;
+      case 'prestiges': return this.state.prestigeCount;
+      case 'nitroUsed': return this.state.stats.nitroUsed;
+      case 'dronesTapped': return this.state.stats.dronesTapped;
+      case 'contractsDone': return this.state.contractsCompleted;
+      case 'carsUnlocked': return Object.values(this.state.units).filter((u) => u.unlocked).length;
     }
   }
 
@@ -1320,7 +1342,7 @@ export class AppController {
     this.renderDock();
   }
 
-  // ============== DAILY REWARDS ==============
+  // ============== 14-DAY DAILY REWARDS ==============
   private getTodayKey(): string {
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -1332,15 +1354,15 @@ export class AppController {
 
   private claimDailyReward(): void {
     if (!this.canClaimDailyToday()) return;
-    const idx = this.state.daily.dayIndex % 7;
+    const idx = this.state.daily.dayIndex % 14;
     const entry = DAILY_REWARDS[idx];
-    const stats = computeConvoyStats(this.state, false);
+    const stats = computeConvoyStats(this.state, false, false);
     const scrap = Math.max(60, getEstimatedStageScrap(this.state, stats) * entry.scrapMult);
     this.state.scrap += scrap;
     this.state.techCores += entry.cores;
     this.state.daily.lastClaimDate = this.getTodayKey();
     if (!this.state.daily.claimedDays.includes(idx)) this.state.daily.claimedDays.push(idx);
-    this.state.daily.dayIndex = (idx + 1) % 7;
+    this.state.daily.dayIndex = (idx + 1) % 14;
     if (this.state.daily.dayIndex === 0) this.state.daily.claimedDays = [];
 
     audio.playUpgrade();
@@ -1380,14 +1402,14 @@ export class AppController {
           body: 'Your Iron Flagship fires automatically at raiders. Tap enemies for extra shots and collect Scrap.'
         },
         {
-          title: 'Couple Modular Cars',
-          imgs: ['./assets/sprites/car_gatling.png', './assets/sprites/car_missile.png'],
-          body: 'Unlock up to 6 war cars for synergies. Hit Lv. 10, 25, 50, 75 & 100 for 2x–3x power spikes!'
+          title: 'Couple 12 War Cars',
+          imgs: ['./assets/sprites/car_gatling.png', './assets/sprites/car_tesla.png'],
+          body: 'Unlock up to 12 modular cars—Flamer, Flak, Mortar, Tesla, Cryo & Orbital! Hit Lv. 10/25/50/75/100 for huge power spikes.'
         },
         {
-          title: 'Counter Colossal Bosses',
+          title: 'Conquer 8 Biomes & 6 Bosses',
           imgs: ['./assets/sprites/boss_juggernaut.png', './assets/sprites/supply_drone.png'],
-          body: 'Interrupt Boss Siege volleys with EMP Pulse, ignite Nitro Overdrive, and tap overhead Supply Drones.'
+          body: 'Swap 6 Tactical Ultimates, interrupt Boss Siege volleys with EMP, and reach the Stage 100 Omega Sky-Citadel Finale!'
         }
       ];
       const cur = steps[this.onboardingStep];
@@ -1444,28 +1466,33 @@ export class AppController {
 
     if (this.activeModal === 'daily') {
       const claimable = this.canClaimDailyToday();
-      const curIdx = this.state.daily.dayIndex % 7;
+      const curIdx = this.state.daily.dayIndex % 14;
+      const pageStart = curIdx >= 7 ? 7 : 0;
+      const pageDays = DAILY_REWARDS.slice(pageStart, pageStart + 7);
       this.modalHostEl.innerHTML = `
         <div class="modal-backdrop">
           <div class="modal-box">
             <div class="modal-header">
-              <div class="modal-title">7-Day Supply Drop</div>
+              <div class="modal-title">14-Day Supply Drop (Week ${pageStart === 0 ? 1 : 2})</div>
               <button class="modal-close" id="m-close">✕</button>
             </div>
             <div class="modal-body">
               <div class="daily-grid">
-                ${DAILY_REWARDS.map((d, i) => {
-                  const claimed = this.state.daily.claimedDays.includes(i);
-                  const isCurrent = i === curIdx && claimable;
-                  return `
-                    <div class="daily-cell ${i === 6 ? 'day7' : ''} ${isCurrent ? 'current' : ''} ${claimed ? 'claimed' : ''}">
-                      <strong style="font-size:12.5px">${d.label}</strong>
-                      <img src="./assets/icons/icon_core.png" style="width:26px;height:26px" alt="" />
-                      <span style="font-size:12px;font-weight:900">+${d.cores} Cores</span>
-                      <span style="font-size:11px;color:var(--ink-secondary)">${claimed ? 'DONE' : `${d.scrapMult}x Scrap`}</span>
-                    </div>
-                  `;
-                }).join('')}
+                ${pageDays
+                  .map((d, offset) => {
+                    const i = pageStart + offset;
+                    const claimed = this.state.daily.claimedDays.includes(i);
+                    const isCurrent = i === curIdx && claimable;
+                    return `
+                      <div class="daily-cell ${offset === 6 ? 'day7' : ''} ${isCurrent ? 'current' : ''} ${claimed ? 'claimed' : ''}">
+                        <strong style="font-size:12.5px">${d.label}</strong>
+                        <img src="./assets/icons/icon_core.png" style="width:26px;height:26px" alt="" />
+                        <span style="font-size:12px;font-weight:900">+${d.cores} Cores</span>
+                        <span style="font-size:11px;color:var(--ink-secondary)">${claimed ? 'DONE' : `${d.scrapMult}x Scrap`}</span>
+                      </div>
+                    `;
+                  })
+                  .join('')}
               </div>
               <button class="baked-btn primary" id="btn-claim-daily" style="width:100%;font-size:13px" ${claimable ? '' : 'disabled'}>
                 ${claimable ? `CLAIM DAY ${curIdx + 1}` : 'CLAIMED TODAY'}
@@ -1476,6 +1503,30 @@ export class AppController {
       `;
       document.getElementById('m-close')?.addEventListener('click', () => this.closeModal());
       document.getElementById('btn-claim-daily')?.addEventListener('click', () => this.claimDailyReward());
+      return;
+    }
+
+    if (this.activeModal === 'campaign_victory') {
+      this.modalHostEl.innerHTML = `
+        <div class="modal-backdrop">
+          <div class="modal-box">
+            <div class="modal-header">
+              <div class="modal-title">🏆 STAGE 100 VICTORY!</div>
+              <button class="modal-close" id="m-close">✕</button>
+            </div>
+            <div class="modal-body" style="text-align:center">
+              <div class="onboard-art">
+                <img src="./assets/sprites/rig_t3.png" alt="" />
+                <img src="./assets/sprites/boss_omega.png" alt="" />
+              </div>
+              <p class="justified-copy"><strong>Omega Sky-Citadel Destroyed!</strong> You have liberated all continental highways! Claimed <strong>+100 Tech Cores & +50 Blueprints</strong>. Endless Mode (Stage 101+) is now unlocked!</p>
+              <button class="baked-btn primary" id="btn-endless" style="width:100%">ENTER ENDLESS MODE →</button>
+            </div>
+          </div>
+        </div>
+      `;
+      document.getElementById('m-close')?.addEventListener('click', () => this.closeModal());
+      document.getElementById('btn-endless')?.addEventListener('click', () => this.closeModal());
       return;
     }
 
@@ -1558,7 +1609,7 @@ export class AppController {
     }
 
     if (this.activeModal === 'prestige_confirm') {
-      const bp = getPrestigeBlueprintsPreview(this.state.highestStage);
+      const bp = getPrestigeBlueprintsPreview(this.state.highestStage, this.state);
       this.modalHostEl.innerHTML = `
         <div class="modal-backdrop">
           <div class="modal-box">
@@ -1699,11 +1750,11 @@ export class AppController {
                 <img src="./assets/brand/f7_mark.svg" alt="F7 Developer" />
                 <div>
                   <div style="font-weight:900;font-size:14px;color:#fbbf24">F7 DEVELOPER</div>
-                  <div style="font-size:12px;color:#e2e8f0">Iron Convoy: Idle Battle • v1.0.0</div>
+                  <div style="font-size:12px;color:#e2e8f0">Iron Convoy: Idle Battle • v1.1.0</div>
                 </div>
               </div>
               <p class="justified-copy">
-                Built by F7 Developer for smooth 60 FPS Android play, non-musical mechanical audio, offline progression, and zero paid gacha.
+                Built by F7 Developer with 12 modular cars, 8 biomes, 6 colossal bosses, non-musical mechanical audio, offline progression, and zero paid gacha.
               </p>
 
               <button class="baked-btn nitro" id="btn-reset-save" style="font-size:12px">RESET PROGRESS</button>
@@ -1812,6 +1863,7 @@ export class AppController {
         if (window.confirm('Reset all Iron Convoy progress?')) {
           this.state = resetSaveState();
           this.engine?.setStateRef(this.state);
+          this.renderUltimateBarIcons();
           this.applyTheme(this.state.settings.theme);
           this.closeModal();
           this.renderDock();
