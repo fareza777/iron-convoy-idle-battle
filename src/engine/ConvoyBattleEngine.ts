@@ -460,7 +460,7 @@ export class ConvoyBattleEngine {
     this.canvas.width = Math.floor(this.width * dpr);
     this.canvas.height = Math.floor(this.height * dpr);
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    this.roadY = Math.floor(this.height * 0.80);
+    this.roadY = Math.floor(this.height * 0.77);
     this.rebuildConvoySlots();
   }
 

@@ -50,7 +50,7 @@ class PlatformBridge {
     try {
       await StatusBar.setOverlaysWebView({ overlay: false });
       await StatusBar.setStyle({ style: Style.Light });
-      await StatusBar.setBackgroundColor({ color: '#F4EFE6' });
+      await StatusBar.setBackgroundColor({ color: '#F5F1E9' });
     } catch {
       // ignore on unsupported devices
     }
@@ -71,7 +71,7 @@ class PlatformBridge {
     if (!this.isNative) return;
     try {
       await StatusBar.setStyle({ style: mode === 'light' ? Style.Light : Style.Dark });
-      await StatusBar.setBackgroundColor({ color: mode === 'light' ? '#F4EFE6' : '#141B24' });
+      await StatusBar.setBackgroundColor({ color: mode === 'light' ? '#F5F1E9' : '#0C111A' });
     } catch {
       // ignore
     }

@@ -590,6 +590,7 @@ export class AppController {
 
     const nitroBtn = this.hudEls.btnNitro as HTMLButtonElement | null;
     if (nitroBtn && this.hudEls.lblNitro) {
+      nitroBtn.style.setProperty('--nitro-pct', `${Math.min(100, Math.max(0, snap.nitroCharge))}%`);
       if (snap.nitroActive) {
         nitroBtn.disabled = true;
         nitroBtn.classList.remove('ready');
@@ -597,7 +598,7 @@ export class AppController {
       } else if (snap.nitroCharge >= 100) {
         nitroBtn.disabled = false;
         nitroBtn.classList.add('ready');
-        this.hudEls.lblNitro.textContent = 'IGNITE NITRO!';
+        this.hudEls.lblNitro.textContent = 'IGNITE!';
       } else {
         nitroBtn.disabled = true;
         nitroBtn.classList.remove('ready');
@@ -759,15 +760,15 @@ export class AppController {
     const currChassis = CHASSIS_EVOLUTIONS[this.state.chassisTier - 1] || CHASSIS_EVOLUTIONS[0];
 
     let html = `
-      <div class="tac-card">
+      <div class="tac-card chassis-card">
         <div class="card-row">
           <div class="unit-thumb">
             <img src="./assets/sprites/rig_t${Math.min(3, this.state.chassisTier)}.png" alt="Chassis" />
             <span class="tier-tag">MK.${this.state.chassisTier}</span>
           </div>
           <div class="card-info">
-            <div class="card-name">${currChassis.name}</div>
-            <div class="card-sub">${currChassis.dmgMult}x DMG • ${currChassis.armorMult}x Armor (8 Tiers)</div>
+            <div class="card-name"><span class="card-title-txt">${currChassis.name}</span></div>
+            <div class="card-sub">${currChassis.dmgMult}× DMG · ${currChassis.armorMult}× Armor · Tier ${this.state.chassisTier}/8</div>
           </div>
           ${
             nextChassis
@@ -807,11 +808,11 @@ export class AppController {
             </div>
             <div class="card-info">
               <div class="card-name">
-                ${def.name}
+                <span class="card-title-txt">${def.name}</span>
                 <span class="lv-pill">${u.unlocked ? `Lv.${u.level}` : 'LOCKED'}</span>
               </div>
               <div class="card-sub">
-                ${u.unlocked ? `<strong>${formatNum(dps)} DPS</strong> • ${def.role}` : def.synergyDesc}
+                ${u.unlocked ? `<strong>${formatNum(dps)} DPS</strong> · ${def.role.split('•')[0].trim()}` : def.synergyDesc}
               </div>
             </div>
             <button
@@ -1040,8 +1041,8 @@ export class AppController {
           <div class="tac-card">
             <div class="card-row">
               <div class="card-info">
-                <div class="card-name">${def.name} <span class="lv-pill">Lv.${lv}/${def.maxLevel}</span></div>
-                <div class="card-sub">${def.effectPerLevel} • ${formatTime(dur)}</div>
+                <div class="card-name"><span class="card-title-txt">${def.name}</span> <span class="lv-pill">Lv.${lv}/${def.maxLevel}</span></div>
+                <div class="card-sub">${def.effectPerLevel} · ${formatTime(dur)}</div>
               </div>
               <button class="baked-btn primary card-cta" data-start-lab="${def.id}" ${canStart ? '' : 'disabled'}>
                 <span>${isMax ? 'MAX' : queued ? 'ACTIVE' : 'START'}</span>
@@ -1098,7 +1099,7 @@ export class AppController {
             <div class="tac-card">
               <div class="card-row">
                 <div class="card-info">
-                  <div class="card-name">${p.name} <span class="lv-pill">${p.branch} ${lv}/${p.maxLevel}</span></div>
+                  <div class="card-name"><span class="card-title-txt">${p.name}</span> <span class="lv-pill">${p.branch} ${lv}/${p.maxLevel}</span></div>
                   <div class="card-sub">${p.desc}</div>
                 </div>
                 <button class="baked-btn secondary card-cta" data-perk="${p.id}" ${canBuy ? '' : 'disabled'}>
@@ -1157,7 +1158,7 @@ export class AppController {
           <div class="tac-card">
             <div class="card-row">
               <div class="card-info">
-                <div class="card-name">${ach.title} <span class="lv-pill">+${Math.round(ach.globalDmgBonus * 100)}%</span></div>
+                <div class="card-name"><span class="card-title-txt">${ach.title}</span> <span class="lv-pill">+${Math.round(ach.globalDmgBonus * 100)}%</span></div>
                 <div class="card-sub">${ach.desc}</div>
               </div>
               <button class="baked-btn ${ready ? 'primary' : 'secondary'} card-cta" data-ach="${ach.id}" ${ready ? '' : 'disabled'}>
@@ -1181,8 +1182,8 @@ export class AppController {
                 ${def.isBoss ? `<span class="tier-tag">BOSS</span>` : ''}
               </div>
               <div class="card-info">
-                <div class="card-name">${discovered ? def.name : 'Undiscovered Hostile'}</div>
-                <div class="card-sub">${discovered ? def.lore : 'Encounter in highway battle to log.'}</div>
+                <div class="card-name"><span class="card-title-txt">${discovered ? def.name : 'Undiscovered Hostile'}</span></div>
+                <div class="card-sub wrap-ok">${discovered ? def.lore : 'Encounter in highway battle to log.'}</div>
               </div>
             </div>
           </div>
@@ -1815,7 +1816,7 @@ export class AppController {
                 <img src="./assets/brand/f7_mark.svg" alt="F7 Developer" />
                 <div>
                   <div style="font-weight:900;font-size:14px;color:#fbbf24">F7 DEVELOPER</div>
-                  <div style="font-size:12px;color:#e2e8f0">Iron Convoy: Idle Battle • v1.1.1</div>
+                  <div style="font-size:12px;color:#e2e8f0">Iron Convoy: Idle Battle • v1.2.0</div>
                 </div>
               </div>
               <p class="justified-copy">
@@ -1941,7 +1942,7 @@ export class AppController {
   private applyTheme(mode: 'light' | 'dark'): void {
     document.documentElement.setAttribute('data-theme', mode);
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute('content', mode === 'light' ? '#F4EFE6' : '#0C121B');
+    if (meta) meta.setAttribute('content', mode === 'light' ? '#F5F1E9' : '#0C111A');
   }
 
   private showToast(msg: string, tone: 'info' | 'gold' | 'danger' = 'info'): void {
