@@ -140,6 +140,7 @@ export function processOfflineProgress(state: SaveState): OfflineReport | null {
   return {
     elapsedSec,
     cappedSec,
+    capSec,
     scrapEarned,
     completedLabNames
   };

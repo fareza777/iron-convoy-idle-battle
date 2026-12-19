@@ -1,4 +1,5 @@
 import { audio } from '../systems/audio';
+import { platform } from '../systems/platform';
 
 interface IntroSceneDef {
   id: number;
@@ -41,51 +42,50 @@ const DEFAULT_SCENES: IntroSceneDef[] = [
 
 function renderSceneVisual(sceneIdx: number): string {
   if (sceneIdx === 0) {
-    // Scene 1: Sunlit Canyon panorama + rogue raiders emerging
     return `
       <img class="cine-bg-pan" src="./assets/sprites/bg_canyon_sky.png" alt="" />
       <img class="cine-layer-mesa" src="./assets/sprites/bg_canyon_mesas.png" alt="" />
       <img class="cine-layer-road" src="./assets/sprites/bg_canyon_highway.png" alt="" />
-      <img class="cine-actor cine-boss-loom" src="./assets/sprites/enemy_mech.png" style="width:36%;right:8%;bottom:13%" alt="" />
+      <img class="cine-actor cine-boss-loom" src="./assets/sprites/enemy_mech.png" style="width:36%;right:6%;bottom:13%" alt="" />
       <img class="cine-actor cine-boss-loom" src="./assets/sprites/enemy_buggy.png" style="width:28%;right:38%;bottom:13%;animation-delay:0.25s" alt="" />
+      <div class="cine-vignette"></div>
     `;
   }
   if (sceneIdx === 1) {
-    // Scene 2: Flagship Iron Rig charging in with Nitro flame!
     return `
       <img class="cine-bg-pan" src="./assets/sprites/bg_canyon_sky.png" alt="" />
       <img class="cine-layer-mesa" src="./assets/sprites/bg_canyon_mesas.png" alt="" />
       <img class="cine-layer-road" src="./assets/sprites/bg_canyon_highway.png" alt="" />
       <img class="cine-actor" src="./assets/sprites/vfx_nitro.png" style="bottom:17%;left:2%;width:24%;mix-blend-mode:screen" alt="" />
       <img class="cine-actor cine-rig-enter" src="./assets/sprites/rig_t3.png" alt="" />
+      <div class="cine-vignette"></div>
     `;
   }
   if (sceneIdx === 2) {
-    // Scene 3: Full modular convoy line facing Colossal Chase Boss!
     return `
       <img class="cine-bg-pan" src="./assets/sprites/bg_volcanic_sky.png" alt="" />
       <img class="cine-layer-road" src="./assets/sprites/bg_canyon_highway.png" alt="" />
       <div class="cine-convoy-line" style="justify-content:flex-start;left:3%">
-        <img src="./assets/sprites/car_railgun.png" style="height:46px" alt="" />
-        <img src="./assets/sprites/car_missile.png" style="height:50px" alt="" />
-        <img src="./assets/sprites/car_gatling.png" style="height:48px" alt="" />
-        <img src="./assets/sprites/rig_t2.png" style="height:56px" alt="" />
+        <img src="./assets/sprites/car_railgun.png" style="height:44px" alt="" />
+        <img src="./assets/sprites/car_missile.png" style="height:48px" alt="" />
+        <img src="./assets/sprites/car_gatling.png" style="height:46px" alt="" />
+        <img src="./assets/sprites/rig_t2.png" style="height:54px" alt="" />
       </div>
       <img class="cine-actor cine-boss-loom" src="./assets/sprites/boss_juggernaut.png" style="width:46%;right:2%;bottom:14%" alt="" />
+      <div class="cine-vignette"></div>
     `;
   }
-  // Scene 4: Hero key-art slam
+  // Scene 4: Centered full-bleed zoom (ZERO right-edge sliver!)
   return `
-    <img class="cine-bg-pan" src="./assets/brand/splash_game.jpg" style="inset:0;width:100%;height:100%" alt="Iron Convoy: Idle Battle" />
+    <img class="cine-hero-zoom" src="./assets/brand/splash_game.jpg" alt="Iron Convoy: Idle Battle" />
+    <div class="cine-vignette"></div>
   `;
 }
 
-/**
- * Plays a 4-beat animated Cinematic Intro with broadcast-quality English Neural VO
- * and non-musical tactile mechanical SFX (100% Prinsip Salaf compliant).
- * Skippable anytime with instant cleanup.
- */
 export function playCinematicIntro(root: HTMLElement, muted: boolean): Promise<void> {
+  // Never show banner ads over full-screen cinematic intro!
+  void platform.hideBanner();
+
   return new Promise<void>((resolve) => {
     let finished = false;
     let sceneIdx = 0;
@@ -116,7 +116,6 @@ export function playCinematicIntro(root: HTMLElement, muted: boolean): Promise<v
       sceneIdx = idx;
       const sc = DEFAULT_SCENES[idx];
 
-      // Subtle mechanical SFX beat (non-musical)
       if (!muted) {
         if (idx === 1) audio.playNitroIgnite();
         else if (idx === 2) audio.playCarCoupled();
@@ -129,9 +128,9 @@ export function playCinematicIntro(root: HTMLElement, muted: boolean): Promise<v
             <div class="cine-letterbox">
               <div class="cine-badge">
                 <div class="cine-wave"><span></span><span></span><span></span><span></span></div>
-                <span>COMMAND BRIEFING • EN VO</span>
+                <span>BRIEFING • EN VO</span>
               </div>
-              <button class="splash-skip" style="position:static" id="cine-skip-btn" type="button">SKIP INTRO ▸</button>
+              <button class="splash-skip" style="position:static" id="cine-skip-btn" type="button">SKIP ▸</button>
             </div>
 
             <div class="cine-viewport" id="cine-viewport">
@@ -148,7 +147,7 @@ export function playCinematicIntro(root: HTMLElement, muted: boolean): Promise<v
                       `<span class="${i < idx ? 'done' : i === idx ? 'active' : ''}"></span>`
                   ).join('')}
                 </div>
-                <button class="hud-mini-btn" id="cine-next-btn" type="button" style="font-size:12px">
+                <button class="hud-mini-btn speed-active" id="cine-next-btn" type="button" style="font-size:12px;padding:0 12px">
                   ${idx < DEFAULT_SCENES.length - 1 ? 'NEXT ▸' : 'DEPLOY ▸'}
                 </button>
               </div>
@@ -176,7 +175,6 @@ export function playCinematicIntro(root: HTMLElement, muted: boolean): Promise<v
         mountScene(sceneIdx + 1);
       });
 
-      // Play synced English Neural VO clip (gracefully advances on ended or timer fallback)
       if (currentAudio) {
         currentAudio.pause();
         currentAudio = null;
@@ -201,7 +199,6 @@ export function playCinematicIntro(root: HTMLElement, muted: boolean): Promise<v
           timerId = window.setTimeout(advance, sc.durationMs);
         });
         vo.play().catch(() => {
-          // If browser blocks autoplay before user tap, unlock on first tap and still auto-advance cleanly
           const vp = document.getElementById('cine-viewport');
           vp?.addEventListener(
             'pointerdown',
@@ -215,7 +212,6 @@ export function playCinematicIntro(root: HTMLElement, muted: boolean): Promise<v
         });
       }
 
-      // Hard safety timeout so a scene never stalls
       timerId = window.setTimeout(advance, sc.durationMs + 1400);
     };
 

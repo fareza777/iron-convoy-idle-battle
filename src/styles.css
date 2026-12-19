@@ -104,7 +104,7 @@ body {
 }
 
 html.has-native-banner .game-shell {
-  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 58px);
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 60px);
 }
 
 /* ================= TOP 55% LIVE ANIMATED CONVOY BATTLEFIELD ================= */
@@ -127,36 +127,38 @@ html.has-native-banner .game-shell {
 
 .hud-top {
   position: absolute;
-  top: 7px;
-  left: 7px;
-  right: 7px;
+  top: 6px;
+  left: 6px;
+  right: 6px;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 4px;
   pointer-events: none;
   z-index: 5;
 }
 
 .hud-currencies {
   display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
+  flex-wrap: nowrap;
+  gap: 4px;
   pointer-events: auto;
+  min-width: 0;
 }
 
 .curr-pill {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 4px 9px 4px 5px;
-  background: rgba(12, 18, 28, 0.88);
+  gap: 4px;
+  padding: 3px 7px 3px 4px;
+  background: rgba(12, 18, 28, 0.90);
   border: 1.5px solid rgba(255, 255, 255, 0.28);
   border-radius: 7px;
   color: #ffffff;
   font-weight: 900;
-  font-size: 13.5px;
-  letter-spacing: 0.2px;
+  font-size: 12.5px;
+  letter-spacing: 0.1px;
+  white-space: nowrap;
   box-shadow: 0 2px 7px rgba(0, 0, 0, 0.35);
   transition: transform 0.14s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
@@ -166,33 +168,35 @@ html.has-native-banner .game-shell {
 }
 
 .curr-pill img {
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   object-fit: contain;
 }
 
 .hud-actions-top {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   pointer-events: auto;
+  flex-shrink: 0;
 }
 
 .hud-mini-btn {
   position: relative;
   border: 1.5px solid rgba(255, 255, 255, 0.32);
-  background: rgba(15, 23, 36, 0.90);
+  background: rgba(15, 23, 36, 0.92);
   color: #ffffff;
   font-weight: 900;
-  font-size: 13px;
-  height: 32px;
-  min-width: 34px;
-  padding: 0 9px;
+  font-size: 12.5px;
+  height: 30px;
+  min-width: 30px;
+  padding: 0 7px;
   border-radius: 7px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  white-space: nowrap;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.32);
   transition: transform 0.08s ease;
 }
@@ -464,10 +468,12 @@ html.has-native-banner .game-shell {
 }
 
 .btn-nitro-main {
-  flex: 1.45;
-  min-height: 42px;
-  font-size: 12px;
-  letter-spacing: 0.3px;
+  flex: 1.32;
+  min-height: 40px;
+  font-size: 11px;
+  letter-spacing: 0.2px;
+  white-space: nowrap;
+  border-width: 7px 8px;
 }
 
 .btn-nitro-main.ready {
@@ -481,10 +487,12 @@ html.has-native-banner .game-shell {
 
 .btn-ult {
   flex: 1;
-  min-height: 42px;
-  font-size: 11.5px;
-  padding: 0 2px;
-  border-width: 7px 9px;
+  min-height: 40px;
+  font-size: 10.5px;
+  padding: 0 1px;
+  gap: 3px;
+  white-space: nowrap;
+  border-width: 7px 6px;
 }
 
 .btn-ult.urgent {
@@ -493,8 +501,8 @@ html.has-native-banner .game-shell {
 
 .btn-ult img,
 .btn-nitro-main img {
-  width: 21px;
-  height: 21px;
+  width: 18px;
+  height: 18px;
   object-fit: contain;
   flex-shrink: 0;
 }
@@ -523,18 +531,19 @@ html.has-native-banner .game-shell {
   background: transparent;
   cursor: pointer;
   font-family: inherit;
-  font-size: 12.5px;
+  font-size: 11.5px;
   font-weight: 900;
-  letter-spacing: 0.2px;
+  letter-spacing: 0.1px;
+  white-space: nowrap;
   color: var(--tab-ink-inactive);
   padding: 0;
-  height: 38px;
+  height: 36px;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 3px;
   border-style: solid;
-  border-width: 8px 10px;
+  border-width: 7px 6px;
   border-image-source: var(--gui-tab-inactive);
   border-image-slice: 20 24 fill;
   border-image-repeat: stretch;
@@ -548,9 +557,10 @@ html.has-native-banner .game-shell {
 }
 
 .dock-tab img {
-  width: 17px;
-  height: 17px;
+  width: 15px;
+  height: 15px;
   object-fit: contain;
+  flex-shrink: 0;
 }
 
 .dock-panel {
@@ -713,12 +723,12 @@ html.has-native-banner .game-shell {
 
 .card-cta {
   flex: 0 0 auto;
-  min-width: 98px;
-  min-height: 40px;
-  font-size: 12px;
+  min-width: 88px;
+  min-height: 38px;
+  font-size: 11.5px;
   flex-direction: column;
   gap: 2px;
-  border-width: 8px 10px;
+  border-width: 7px 8px;
   line-height: 1.15;
 }
 
@@ -799,7 +809,44 @@ html.has-native-banner .game-shell {
 .grid-2 {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 7px;
+  gap: 6px;
+}
+
+.grid-2 .tac-card {
+  border-width: 8px;
+  justify-content: space-between;
+}
+
+.subtab-bar {
+  display: flex;
+  gap: 5px;
+  margin-bottom: 2px;
+  flex: 0 0 auto;
+}
+
+.subtab-btn {
+  flex: 1;
+  border: 1.5px solid var(--border-subtle);
+  background: var(--bg-inset);
+  color: var(--ink-secondary);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 900;
+  padding: 6px 6px;
+  border-radius: 7px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.subtab-btn.active {
+  background: var(--accent-amber);
+  color: #ffffff;
+  border-color: var(--accent-amber);
+}
+
+[data-theme='dark'] .subtab-btn.active {
+  color: #111827;
 }
 
 /* ================= DUAL SPLASH SCREEN ================= */
@@ -969,6 +1016,27 @@ html.has-native-banner .game-shell {
   height: 112%;
   object-fit: cover;
   animation: kenBurns 7s ease-out forwards;
+}
+
+.cine-hero-zoom {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  animation: heroZoom 5s ease-out forwards;
+}
+
+@keyframes heroZoom {
+  from { transform: scale(1.08); }
+  to { transform: scale(1.0); }
+}
+
+.cine-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(5, 7, 12, 0.38) 0%, transparent 18%, transparent 78%, rgba(5, 7, 12, 0.55) 100%);
 }
 
 @keyframes kenBurns {
@@ -1196,14 +1264,27 @@ html.has-native-banner .game-shell {
   font-size: 13.5px;
 }
 
+.setting-row input[type='range'] {
+  accent-color: var(--accent-amber);
+  width: 132px;
+  height: 22px;
+}
+
+.setting-row input[type='checkbox'] {
+  accent-color: var(--accent-amber);
+  width: 22px;
+  height: 22px;
+  cursor: pointer;
+}
+
 .daily-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 6px;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 7px;
 }
 
 .daily-cell {
-  padding: 8px 5px;
+  padding: 8px 6px;
   border-radius: 7px;
   background: var(--bg-inset);
   border: 1.5px solid var(--border-subtle);
@@ -1216,7 +1297,10 @@ html.has-native-banner .game-shell {
 }
 
 .daily-cell.day7 {
-  grid-column: span 2;
+  grid-column: span 3;
+  flex-direction: row;
+  justify-content: space-around;
+  padding: 10px 12px;
 }
 
 .daily-cell.current {

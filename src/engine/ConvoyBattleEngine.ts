@@ -249,6 +249,7 @@ export class ConvoyBattleEngine {
   private rafId = 0;
   private lastFrameMs = 0;
   private paused = false;
+  private combatPaused = false;
 
   constructor(canvas: HTMLCanvasElement, state: SaveState, callbacks: EngineCallbacks) {
     this.canvas = canvas;
@@ -481,6 +482,10 @@ export class ConvoyBattleEngine {
   public stop(): void {
     this.paused = true;
     if (this.rafId) cancelAnimationFrame(this.rafId);
+  }
+
+  public setCombatPaused(paused: boolean): void {
+    this.combatPaused = paused;
   }
 
   public startStage(stage: number): void {
@@ -829,6 +834,12 @@ export class ConvoyBattleEngine {
 
     this.emitConvoyAmbientVfx(dt, nitroSpeedMult);
     this.repairDronePhase += dt * 2.9;
+
+    // Keep highway rolling smoothly during Onboarding without spawning enemies or breaching hull!
+    if (this.combatPaused) {
+      this.updateParticles(dt);
+      return;
+    }
 
     this.updateSupplyDrone(dt);
     this.updateSpawning(dt);

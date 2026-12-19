@@ -64,6 +64,9 @@ export class AppController {
   private engine: ConvoyBattleEngine | null = null;
 
   private activeTab: TabId = 'convoy';
+  private weaponsSubTab: 'loadout' | 'contracts' = 'loadout';
+  private labSubTab: 'research' | 'biomes' | 'prestige' = 'research';
+  private codexSubTab: 'awards' | 'hostiles' = 'awards';
   private buyMult: BuyMult = 1;
   private activeModal: ModalKind = null;
   private onboardingStep = 0;
@@ -106,14 +109,16 @@ export class AppController {
       persistSaveState(this.state);
     }
 
-    await platform.init(this.state.removeAdsPurchased, () => persistSaveState(this.state));
-    await platform.setThemeStatusBar(this.state.settings.theme);
-
     this.pendingOffline = processOfflineProgress(this.state);
 
+    // Mount live gameplay BEFORE initializing AdMob so banner ads never appear over Splash/Intro
     this.mountMainShell();
     this.startEngine();
     this.startUiLoop();
+
+    void platform
+      .init(this.state.removeAdsPurchased, () => persistSaveState(this.state))
+      .then(() => platform.setThemeStatusBar(this.state.settings.theme));
 
     if (!this.state.onboardingDone) {
       this.onboardingStep = 0;
@@ -133,6 +138,7 @@ export class AppController {
     this.mountMainShell();
     this.startEngine();
     this.startUiLoop();
+    void platform.showBanner();
   }
 
   // ============== DUAL SEQUENTIAL SPLASH SCREEN ==============
@@ -681,7 +687,7 @@ export class AppController {
 
     if (this.activeTab === 'convoy') {
       const unlocked = CONVOY_UNITS.filter((c) => this.state.units[c.id]?.unlocked).length;
-      this.dockTitleEl.textContent = `CONVOY FLEET (${unlocked}/12)`;
+      this.dockTitleEl.textContent = `FLEET (${unlocked}/12)`;
       this.dockToolbarRightEl.innerHTML = `
         <div class="buy-mult-group">
           ${(['1', '5', '10', 'MAX'] as const)
@@ -847,89 +853,112 @@ export class AppController {
     const stats = computeConvoyStats(this.state, false, false);
     const estScrap = getEstimatedStageScrap(this.state, stats);
     const hasLabQueue = this.state.labQueue.length > 0;
+    const claimableContracts = this.state.activeContracts.filter((c) => c.progress >= c.target).length;
 
     let html = `
-      <div class="section-subhead">Active Synergies (${stats.activeSynergies.length})</div>
-      <div class="tac-card">
-        <div style="display:flex;flex-wrap:wrap;gap:6px">
-          ${
-            stats.activeSynergies.length > 0
-              ? stats.activeSynergies.map((s) => `<span class="synergy-chip">★ ${s}</span>`).join('')
-              : `<span class="card-sub">Couple War Cars to activate multi-car combat synergies.</span>`
-          }
-        </div>
+      <div class="subtab-bar">
+        <button class="subtab-btn ${this.weaponsSubTab === 'loadout' ? 'active' : ''}" data-wsub="loadout">Loadout & Boosts</button>
+        <button class="subtab-btn ${this.weaponsSubTab === 'contracts' ? 'active' : ''}" data-wsub="contracts">
+          Contracts${claimableContracts > 0 ? ` (${claimableContracts}!)` : ''}
+        </button>
       </div>
-
-      <div class="section-subhead">Tactical Ultimate Loadout (Pick 3 of 6)</div>
-      <div class="grid-2">
-        ${ULTIMATE_DEFS.map((u) => {
-          const unlocked = this.state.highestStage >= u.unlockStage;
-          const equipped = this.state.equippedUltimates.includes(u.id);
-          return `
-            <div class="tac-card">
-              <div class="card-name" style="font-size:13px">
-                <img src="${u.icon}" style="width:18px;height:18px" alt="" /> ${u.name}
-              </div>
-              <div class="card-sub">${u.desc}</div>
-              <button class="baked-btn ${equipped ? 'primary' : 'secondary'}" style="width:100%;font-size:11.5px" data-equip-ult="${u.id}" ${
-                !unlocked || equipped ? 'disabled' : ''
-              }>
-                ${!unlocked ? `STAGE ${u.unlockStage}` : equipped ? 'EQUIPPED' : 'EQUIP'}
-              </button>
-            </div>
-          `;
-        }).join('')}
-      </div>
-
-      <div class="section-subhead">Tactical Support Boosts</div>
-      <div class="grid-2">
-        <div class="tac-card">
-          <div class="card-name">10m Frenzy</div>
-          <div class="card-sub">+50% ROF • +35% DMG</div>
-          <button class="baked-btn nitro" style="width:100%;font-size:12px" data-boost="frenzy">
-            ${this.state.removeAdsPurchased ? 'FREE 10m' : 'AD • 10m'}
-          </button>
-        </div>
-        <div class="tac-card">
-          <div class="card-name">Lab Rush</div>
-          <div class="card-sub">Cut Lab timer -15m</div>
-          <button class="baked-btn secondary" style="width:100%;font-size:12px" data-boost="lab" ${hasLabQueue ? '' : 'disabled'}>
-            ${this.state.removeAdsPurchased ? 'FREE -15m' : 'AD • -15m'}
-          </button>
-        </div>
-      </div>
-
-      <div class="section-subhead">Contracts (+2% Permanent DMG Each)</div>
     `;
 
-    this.state.activeContracts.forEach((c, idx) => {
-      const done = c.progress >= c.target;
-      const pct = Math.min(100, Math.round((c.progress / Math.max(1, c.target)) * 100));
-      const scrapReward = Math.max(35, estScrap * c.rewardScrapMult);
+    if (this.weaponsSubTab === 'loadout') {
       html += `
         <div class="tac-card">
-          <div class="card-row">
-            <div class="card-info">
-              <div class="card-name">${c.title}</div>
-              <div class="card-sub">+${formatNum(scrapReward)} Scrap • +${c.rewardCores} Cores</div>
+          <div style="display:flex;flex-wrap:wrap;gap:5px">
+            ${
+              stats.activeSynergies.length > 0
+                ? stats.activeSynergies.map((s) => `<span class="synergy-chip">★ ${s}</span>`).join('')
+                : `<span class="card-sub">Couple War Cars to activate combat synergies.</span>`
+            }
+          </div>
+        </div>
+
+        <div class="section-subhead">Ultimate Loadout (Pick 3 of 6)</div>
+        <div class="grid-2">
+          ${ULTIMATE_DEFS.map((u) => {
+            const unlocked = this.state.highestStage >= u.unlockStage;
+            const equipped = this.state.equippedUltimates.includes(u.id);
+            return `
+              <div class="tac-card">
+                <div>
+                  <div class="card-name" style="font-size:13px">
+                    <img src="${u.icon}" style="width:17px;height:17px" alt="" /> ${u.name}
+                  </div>
+                  <div class="card-sub" style="font-size:11.5px">${u.desc}</div>
+                </div>
+                <button class="baked-btn ${equipped ? 'primary' : 'secondary'}" style="width:100%;font-size:11.5px" data-equip-ult="${u.id}" ${
+                  !unlocked || equipped ? 'disabled' : ''
+                }>
+                  ${!unlocked ? `STAGE ${u.unlockStage}` : equipped ? 'EQUIPPED' : 'EQUIP'}
+                </button>
+              </div>
+            `;
+          }).join('')}
+        </div>
+
+        <div class="section-subhead">Tactical Support Boosts</div>
+        <div class="grid-2">
+          <div class="tac-card">
+            <div>
+              <div class="card-name" style="font-size:13.5px">10m Frenzy</div>
+              <div class="card-sub" style="font-size:11.5px">+50% ROF • +35% DMG</div>
             </div>
-            <button class="baked-btn ${done ? 'primary' : 'secondary'} card-cta" data-claim-contract="${idx}" ${done ? '' : 'disabled'}>
-              <span>${done ? 'CLAIM' : `${c.progress}/${c.target}`}</span>
+            <button class="baked-btn nitro" style="width:100%;font-size:11.5px" data-boost="frenzy">
+              ${this.state.removeAdsPurchased ? 'FREE 10m' : 'AD • 10m'}
             </button>
           </div>
-          <div class="milestone-track"><div class="milestone-fill" style="width:${pct}%"></div></div>
+          <div class="tac-card">
+            <div>
+              <div class="card-name" style="font-size:13.5px">Lab Rush</div>
+              <div class="card-sub" style="font-size:11.5px">Cut Lab timer -15m</div>
+            </div>
+            <button class="baked-btn secondary" style="width:100%;font-size:11.5px" data-boost="lab" ${hasLabQueue ? '' : 'disabled'}>
+              ${this.state.removeAdsPurchased ? 'FREE -15m' : 'AD • -15m'}
+            </button>
+          </div>
         </div>
       `;
-    });
+    } else {
+      html += `<div class="section-subhead">Contracts (+2% Permanent DMG Each)</div>`;
+      this.state.activeContracts.forEach((c, idx) => {
+        const done = c.progress >= c.target;
+        const pct = Math.min(100, Math.round((c.progress / Math.max(1, c.target)) * 100));
+        const scrapReward = Math.max(35, estScrap * c.rewardScrapMult);
+        html += `
+          <div class="tac-card">
+            <div class="card-row">
+              <div class="card-info">
+                <div class="card-name">${c.title}</div>
+                <div class="card-sub">+${formatNum(scrapReward)} Scrap • +${c.rewardCores} Cores</div>
+              </div>
+              <button class="baked-btn ${done ? 'primary' : 'secondary'} card-cta" data-claim-contract="${idx}" ${done ? '' : 'disabled'}>
+                <span>${done ? 'CLAIM' : `${c.progress}/${c.target}`}</span>
+              </button>
+            </div>
+            <div class="milestone-track"><div class="milestone-fill" style="width:${pct}%"></div></div>
+          </div>
+        `;
+      });
+    }
 
     this.dockBodyEl.innerHTML = html;
+
+    this.dockBodyEl.querySelectorAll<HTMLButtonElement>('[data-wsub]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        audio.playClick();
+        this.weaponsSubTab = btn.dataset.wsub as 'loadout' | 'contracts';
+        this.renderDock();
+      });
+    });
 
     this.dockBodyEl.querySelectorAll<HTMLButtonElement>('[data-equip-ult]').forEach((btn) => {
       btn.addEventListener('click', () => {
         audio.playClick();
         const uid = btn.dataset.equipUlt as UltimateId;
         if (!this.state.equippedUltimates.includes(uid)) {
-          // Rotate cleanly into slot 2 (keeping EMP/Repair easy to swap)
           this.state.equippedUltimates = [this.state.equippedUltimates[1], this.state.equippedUltimates[2], uid];
           this.renderUltimateBarIcons();
           persistSaveState(this.state);
@@ -973,109 +1002,125 @@ export class AppController {
     const bpGain = getPrestigeBlueprintsPreview(this.state.highestStage, this.state);
     const canPrestige = this.state.highestStage >= 20 && bpGain > 0;
 
-    let html = `<div class="section-subhead">Offline Tech Lab (12 Upgrades • 3 Slots)</div>`;
-
-    for (const item of this.state.labQueue) {
-      const def = LAB_TECHS.find((t) => t.id === item.techId);
-      const rem = Math.max(0, item.durationSec - item.elapsedSec);
-      const pct = Math.min(100, Math.round((item.elapsedSec / Math.max(1, item.durationSec)) * 100));
-      html += `
-        <div class="tac-card">
-          <div class="card-row">
-            <div class="card-info">
-              <div class="card-name">🔬 ${def?.name || item.techId} → Lv.${item.targetLevel}</div>
-            </div>
-            <span class="synergy-chip" id="lab-timer-${item.techId}">${formatTime(rem)}</span>
-          </div>
-          <div class="milestone-track"><div class="milestone-fill" style="width:${pct}%"></div></div>
-        </div>
-      `;
-    }
-
-    for (const def of LAB_TECHS) {
-      const lv = this.state.labLevels[def.id] || 0;
-      const queued = this.state.labQueue.some((q) => q.techId === def.id);
-      const isMax = lv >= def.maxLevel;
-      const cost = getLabCost(def, lv);
-      const dur = getLabDurationSec(def, lv);
-      const canStart = !isMax && !queued && this.state.labQueue.length < 3 && this.state.techCores >= cost;
-
-      html += `
-        <div class="tac-card">
-          <div class="card-row">
-            <div class="card-info">
-              <div class="card-name">${def.name} <span class="lv-pill">Lv.${lv}/${def.maxLevel}</span></div>
-              <div class="card-sub">${def.effectPerLevel} • ${formatTime(dur)}</div>
-            </div>
-            <button class="baked-btn primary card-cta" data-start-lab="${def.id}" ${canStart ? '' : 'disabled'}>
-              <span>${isMax ? 'MAX' : queued ? 'ACTIVE' : 'START'}</span>
-              ${!isMax && !queued ? `<span class="cost-line"><img src="./assets/icons/icon_core.png" alt="" />${cost}</span>` : ''}
-            </button>
-          </div>
-        </div>
-      `;
-    }
-
-    html += `
-      <div class="section-subhead">New Sector Prestige (Unlocks Stage 20)</div>
-      <div class="tac-card">
-        <div class="card-row">
-          <div class="card-info">
-            <div class="card-name">Deploy New Sector</div>
-            <div class="card-sub">Each Blueprint: +12% Permanent DMG & Scrap</div>
-          </div>
-          <button class="baked-btn nitro card-cta" id="btn-prestige-open" ${canPrestige ? '' : 'disabled'}>
-            <span>${canPrestige ? `+${bpGain} BP` : 'STG 20'}</span>
-            <span class="cost-line"><img src="./assets/icons/icon_blueprint.png" alt="" />PRESTIGE</span>
-          </button>
-        </div>
+    let html = `
+      <div class="subtab-bar">
+        <button class="subtab-btn ${this.labSubTab === 'research' ? 'active' : ''}" data-lsub="research">Research (12)</button>
+        <button class="subtab-btn ${this.labSubTab === 'biomes' ? 'active' : ''}" data-lsub="biomes">Biomes (${this.state.unlockedBiomes.length}/8)</button>
+        <button class="subtab-btn ${this.labSubTab === 'prestige' ? 'active' : ''}" data-lsub="prestige">Prestige${canPrestige ? '!' : ''}</button>
       </div>
+    `;
 
-      <div class="section-subhead">8 Highway Biomes (${this.state.unlockedBiomes.length}/8)</div>
-      <div class="grid-2">
-        ${BIOMES.map((b) => {
-          const unlocked = this.state.unlockedBiomes.includes(b.id);
-          const active = this.state.activeBiome === b.id;
-          const canBuy = !unlocked && this.state.blueprints >= b.blueprintCost;
-          return `
-            <div class="tac-card">
-              <div class="card-name" style="font-size:13px">${b.name}</div>
-              <div class="card-sub">${b.scrapMult}x Scrap • +${b.coreBonus} Core</div>
-              <button class="baked-btn ${active ? 'secondary' : 'primary'}" style="width:100%;font-size:11.5px" data-biome="${b.id}" ${
-                active || (!unlocked && !canBuy) ? 'disabled' : ''
-              }>
-                ${active ? 'ACTIVE' : unlocked ? 'DEPLOY' : `${b.blueprintCost} BP`}
-              </button>
-            </div>
-          `;
-        }).join('')}
-      </div>
-
-      <div class="section-subhead">12 Permanent Command Perks (Zero Gacha)</div>
-      ${PRESTIGE_PERKS.map((p) => {
-        const lv = this.state.perks[p.id] || 0;
-        const isMax = lv >= p.maxLevel;
-        const cost = getPerkCost(p, lv);
-        const canBuy = !isMax && this.state.blueprints >= cost;
-        return `
+    if (this.labSubTab === 'research') {
+      for (const item of this.state.labQueue) {
+        const def = LAB_TECHS.find((t) => t.id === item.techId);
+        const rem = Math.max(0, item.durationSec - item.elapsedSec);
+        const pct = Math.min(100, Math.round((item.elapsedSec / Math.max(1, item.durationSec)) * 100));
+        html += `
           <div class="tac-card">
             <div class="card-row">
               <div class="card-info">
-                <div class="card-name">${p.name} <span class="lv-pill">${p.branch} ${lv}/${p.maxLevel}</span></div>
-                <div class="card-sub">${p.desc}</div>
+                <div class="card-name">🔬 ${def?.name || item.techId} → Lv.${item.targetLevel}</div>
               </div>
-              <button class="baked-btn secondary card-cta" data-perk="${p.id}" ${canBuy ? '' : 'disabled'}>
-                <span>${isMax ? 'MAX' : 'BUY'}</span>
-                ${!isMax ? `<span class="cost-line"><img src="./assets/icons/icon_blueprint.png" alt="" />${cost}</span>` : ''}
+              <span class="synergy-chip" id="lab-timer-${item.techId}">${formatTime(rem)}</span>
+            </div>
+            <div class="milestone-track"><div class="milestone-fill" style="width:${pct}%"></div></div>
+          </div>
+        `;
+      }
+
+      for (const def of LAB_TECHS) {
+        const lv = this.state.labLevels[def.id] || 0;
+        const queued = this.state.labQueue.some((q) => q.techId === def.id);
+        const isMax = lv >= def.maxLevel;
+        const cost = getLabCost(def, lv);
+        const dur = getLabDurationSec(def, lv);
+        const canStart = !isMax && !queued && this.state.labQueue.length < 3 && this.state.techCores >= cost;
+
+        html += `
+          <div class="tac-card">
+            <div class="card-row">
+              <div class="card-info">
+                <div class="card-name">${def.name} <span class="lv-pill">Lv.${lv}/${def.maxLevel}</span></div>
+                <div class="card-sub">${def.effectPerLevel} • ${formatTime(dur)}</div>
+              </div>
+              <button class="baked-btn primary card-cta" data-start-lab="${def.id}" ${canStart ? '' : 'disabled'}>
+                <span>${isMax ? 'MAX' : queued ? 'ACTIVE' : 'START'}</span>
+                ${!isMax && !queued ? `<span class="cost-line"><img src="./assets/icons/icon_core.png" alt="" />${cost}</span>` : ''}
               </button>
             </div>
           </div>
         `;
-      }).join('')}
-    `;
+      }
+    } else if (this.labSubTab === 'biomes') {
+      html += `
+        <div class="grid-2">
+          ${BIOMES.map((b) => {
+            const unlocked = this.state.unlockedBiomes.includes(b.id);
+            const active = this.state.activeBiome === b.id;
+            const canBuy = !unlocked && this.state.blueprints >= b.blueprintCost;
+            return `
+              <div class="tac-card">
+                <div>
+                  <div class="card-name" style="font-size:13px">${b.name}</div>
+                  <div class="card-sub" style="font-size:11.5px">${b.scrapMult}x Scrap • +${b.coreBonus} Core</div>
+                </div>
+                <button class="baked-btn ${active ? 'secondary' : 'primary'}" style="width:100%;font-size:11.5px" data-biome="${b.id}" ${
+                  active || (!unlocked && !canBuy) ? 'disabled' : ''
+                }>
+                  ${active ? 'ACTIVE' : unlocked ? 'DEPLOY' : `${b.blueprintCost} BP`}
+                </button>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    } else {
+      html += `
+        <div class="tac-card">
+          <div class="card-row">
+            <div class="card-info">
+              <div class="card-name">Deploy New Sector</div>
+              <div class="card-sub">Each Blueprint: +12% Permanent DMG & Scrap</div>
+            </div>
+            <button class="baked-btn nitro card-cta" id="btn-prestige-open" ${canPrestige ? '' : 'disabled'}>
+              <span>${canPrestige ? `+${bpGain} BP` : 'STG 20'}</span>
+              <span class="cost-line"><img src="./assets/icons/icon_blueprint.png" alt="" />PRESTIGE</span>
+            </button>
+          </div>
+        </div>
+        <div class="section-subhead">12 Permanent Perks (Zero Gacha)</div>
+        ${PRESTIGE_PERKS.map((p) => {
+          const lv = this.state.perks[p.id] || 0;
+          const isMax = lv >= p.maxLevel;
+          const cost = getPerkCost(p, lv);
+          const canBuy = !isMax && this.state.blueprints >= cost;
+          return `
+            <div class="tac-card">
+              <div class="card-row">
+                <div class="card-info">
+                  <div class="card-name">${p.name} <span class="lv-pill">${p.branch} ${lv}/${p.maxLevel}</span></div>
+                  <div class="card-sub">${p.desc}</div>
+                </div>
+                <button class="baked-btn secondary card-cta" data-perk="${p.id}" ${canBuy ? '' : 'disabled'}>
+                  <span>${isMax ? 'MAX' : 'BUY'}</span>
+                  ${!isMax ? `<span class="cost-line"><img src="./assets/icons/icon_blueprint.png" alt="" />${cost}</span>` : ''}
+                </button>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      `;
+    }
 
     this.dockBodyEl.innerHTML = html;
 
+    this.dockBodyEl.querySelectorAll<HTMLButtonElement>('[data-lsub]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        audio.playClick();
+        this.labSubTab = btn.dataset.lsub as 'research' | 'biomes' | 'prestige';
+        this.renderDock();
+      });
+    });
     this.dockBodyEl.querySelectorAll<HTMLButtonElement>('[data-start-lab]').forEach((btn) => {
       btn.addEventListener('click', () => this.startLabResearch(btn.dataset.startLab as LabTechId));
     });
@@ -1094,53 +1139,66 @@ export class AppController {
   private renderCodexTab(): void {
     if (!this.dockBodyEl) return;
 
-    let html = `<div class="section-subhead">20 Achievements (${this.state.claimedAchievements.length}/20 Claimed)</div>`;
+    let html = `
+      <div class="subtab-bar">
+        <button class="subtab-btn ${this.codexSubTab === 'awards' ? 'active' : ''}" data-csub="awards">Awards (${this.state.claimedAchievements.length}/20)</button>
+        <button class="subtab-btn ${this.codexSubTab === 'hostiles' ? 'active' : ''}" data-csub="hostiles">Hostiles (${this.state.discoveredEnemies.length}/16)</button>
+      </div>
+    `;
 
-    for (const ach of ACHIEVEMENTS) {
-      const val = this.getAchievementProgress(ach);
-      const claimed = this.state.claimedAchievements.includes(ach.id);
-      const ready = !claimed && val >= ach.target;
-      const pct = Math.min(100, Math.round((val / Math.max(1, ach.target)) * 100));
+    if (this.codexSubTab === 'awards') {
+      for (const ach of ACHIEVEMENTS) {
+        const val = this.getAchievementProgress(ach);
+        const claimed = this.state.claimedAchievements.includes(ach.id);
+        const ready = !claimed && val >= ach.target;
+        const pct = Math.min(100, Math.round((val / Math.max(1, ach.target)) * 100));
 
-      html += `
-        <div class="tac-card">
-          <div class="card-row">
-            <div class="card-info">
-              <div class="card-name">${ach.title} <span class="lv-pill">+${Math.round(ach.globalDmgBonus * 100)}%</span></div>
-              <div class="card-sub">${ach.desc}</div>
+        html += `
+          <div class="tac-card">
+            <div class="card-row">
+              <div class="card-info">
+                <div class="card-name">${ach.title} <span class="lv-pill">+${Math.round(ach.globalDmgBonus * 100)}%</span></div>
+                <div class="card-sub">${ach.desc}</div>
+              </div>
+              <button class="baked-btn ${ready ? 'primary' : 'secondary'} card-cta" data-ach="${ach.id}" ${ready ? '' : 'disabled'}>
+                <span>${claimed ? 'DONE' : ready ? `+${ach.rewardCores} CORES` : `${Math.min(val, ach.target)}/${ach.target}`}</span>
+              </button>
             </div>
-            <button class="baked-btn ${ready ? 'primary' : 'secondary'} card-cta" data-ach="${ach.id}" ${ready ? '' : 'disabled'}>
-              <span>${claimed ? 'DONE' : ready ? `+${ach.rewardCores} CORES` : `${Math.min(val, ach.target)}/${ach.target}`}</span>
-            </button>
+            <div class="milestone-track"><div class="milestone-fill" style="width:${pct}%"></div></div>
           </div>
-          <div class="milestone-track"><div class="milestone-fill" style="width:${pct}%"></div></div>
-        </div>
-      `;
+        `;
+      }
+    } else {
+      (Object.keys(ENEMY_DEFS) as EnemyTypeId[]).forEach((eid) => {
+        const def = ENEMY_DEFS[eid];
+        const discovered = this.state.discoveredEnemies.includes(eid);
+        const imgFile = def.isBoss ? eid : `enemy_${eid}`;
+        html += `
+          <div class="tac-card">
+            <div class="card-row">
+              <div class="unit-thumb">
+                <img src="./assets/sprites/${imgFile}.png" alt="${def.name}" style="${discovered ? '' : 'filter:brightness(0.08)'}" />
+                ${def.isBoss ? `<span class="tier-tag">BOSS</span>` : ''}
+              </div>
+              <div class="card-info">
+                <div class="card-name">${discovered ? def.name : 'Undiscovered Hostile'}</div>
+                <div class="card-sub">${discovered ? def.lore : 'Encounter in highway battle to log.'}</div>
+              </div>
+            </div>
+          </div>
+        `;
+      });
     }
 
-    html += `<div class="section-subhead">16 Hostiles & Bosses Codex (+3% DMG Each)</div>`;
-
-    (Object.keys(ENEMY_DEFS) as EnemyTypeId[]).forEach((eid) => {
-      const def = ENEMY_DEFS[eid];
-      const discovered = this.state.discoveredEnemies.includes(eid);
-      const imgFile = def.isBoss ? eid : `enemy_${eid}`;
-      html += `
-        <div class="tac-card">
-          <div class="card-row">
-            <div class="unit-thumb">
-              <img src="./assets/sprites/${imgFile}.png" alt="${def.name}" style="${discovered ? '' : 'filter:brightness(0.08)'}" />
-              ${def.isBoss ? `<span class="tier-tag">BOSS</span>` : ''}
-            </div>
-            <div class="card-info">
-              <div class="card-name">${discovered ? def.name : 'Undiscovered Hostile'}</div>
-              <div class="card-sub">${discovered ? def.lore : 'Encounter in highway battle to log.'}</div>
-            </div>
-          </div>
-        </div>
-      `;
-    });
-
     this.dockBodyEl.innerHTML = html;
+
+    this.dockBodyEl.querySelectorAll<HTMLButtonElement>('[data-csub]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        audio.playClick();
+        this.codexSubTab = btn.dataset.csub as 'awards' | 'hostiles';
+        this.renderDock();
+      });
+    });
 
     this.dockBodyEl.querySelectorAll<HTMLButtonElement>('[data-ach]').forEach((btn) => {
       btn.addEventListener('click', () => this.claimAchievement(btn.dataset.ach || ''));
@@ -1375,11 +1433,18 @@ export class AppController {
   // ============== MODALS ==============
   private openModal(kind: ModalKind): void {
     this.activeModal = kind;
+    if (kind === 'onboarding') {
+      this.engine?.setCombatPaused(true);
+    }
     this.renderModal();
   }
 
   private closeModal(): void {
+    const wasOnboarding = this.activeModal === 'onboarding';
     this.activeModal = null;
+    if (wasOnboarding) {
+      this.engine?.setCombatPaused(false);
+    }
     if (this.modalHostEl) this.modalHostEl.innerHTML = '';
   }
 
@@ -1540,7 +1605,7 @@ export class AppController {
               <button class="modal-close" id="m-close">✕</button>
             </div>
             <div class="modal-body">
-              <p class="justified-copy">Away for <strong>${formatTime(rep.elapsedSec)}</strong> (cap ${formatTime(rep.cappedSec)}). Your convoy patrolled Stage ${this.state.stage}.</p>
+              <p class="justified-copy">Away for <strong>${formatTime(rep.elapsedSec)}</strong> (${rep.elapsedSec > rep.cappedSec ? `capped at ${formatTime(rep.capSec)}` : `${formatTime(rep.capSec)} vault cap`}). Your convoy patrolled Stage ${this.state.stage}.</p>
               <div class="tac-card" style="text-align:center">
                 <div style="font-size:24px;font-weight:900;color:var(--accent-amber)">+${formatNum(rep.scrapEarned)} SCRAP</div>
                 ${rep.completedLabNames.length > 0 ? `<div class="synergy-chip" style="justify-content:center">Lab Done: ${rep.completedLabNames.join(', ')}</div>` : ''}
@@ -1750,7 +1815,7 @@ export class AppController {
                 <img src="./assets/brand/f7_mark.svg" alt="F7 Developer" />
                 <div>
                   <div style="font-weight:900;font-size:14px;color:#fbbf24">F7 DEVELOPER</div>
-                  <div style="font-size:12px;color:#e2e8f0">Iron Convoy: Idle Battle • v1.1.0</div>
+                  <div style="font-size:12px;color:#e2e8f0">Iron Convoy: Idle Battle • v1.1.1</div>
                 </div>
               </div>
               <p class="justified-copy">
@@ -1880,7 +1945,7 @@ export class AppController {
   }
 
   private showToast(msg: string, tone: 'info' | 'gold' | 'danger' = 'info'): void {
-    if (!this.toastStackEl) return;
+    if (!this.toastStackEl || this.activeModal === 'onboarding') return;
     const item = document.createElement('div');
     item.className = `toast-item ${tone}`;
     item.textContent = msg;

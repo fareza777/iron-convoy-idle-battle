@@ -249,6 +249,7 @@ export interface SaveState {
 export interface OfflineReport {
   elapsedSec: number;
   cappedSec: number;
+  capSec: number;
   scrapEarned: number;
   completedLabNames: string[];
 }
