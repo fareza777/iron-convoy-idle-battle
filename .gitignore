@@ -14,3 +14,9 @@ android/keystore/
 Thumbs.db
 
 releases/
+store-studio/build-bundle/
+store-studio/public/audio/sfx_bed_30s.wav
+store-studio/public/assets/
+store-studio/public/fonts/
+store-assets/video/
+.tmp_cdp_profile/
